@@ -34,8 +34,10 @@ jobs:
         env:
           VISION_DESKTOP_TEST: '1'
         run: |
+          $timer = [Diagnostics.Stopwatch]::StartNew()
           cmd.exe /d /c 'call Install.cmd <nul'
           if ($LASTEXITCODE -ne 0) { throw "Install.cmd failed with code $LASTEXITCODE" }
+          Write-Host "Installer elapsed seconds" $timer.Elapsed.TotalSeconds
           $desktop = [Environment]::GetFolderPath('Desktop')
           $link = Join-Path $desktop 'SangerVision.lnk'
           if (!(Test-Path $link)) { throw 'Missing shortcut' }
@@ -44,12 +46,12 @@ jobs:
           $base = 'http://127.0.0.1:8766'
           for ($i=0; $i -lt 45; $i++) {
             try {
-              $home = Invoke-WebRequest "$base/" -TimeoutSec 2
-              if ($home.Content -match 'SangerVision') { break }
-            } catch {}
+              $pageResponse = Invoke-WebRequest "$base/" -TimeoutSec 2
+              if ($pageResponse.Content -match 'SangerVision') { break }
+            } catch { if ($i -eq 44) { throw } }
             Start-Sleep 1
           }
-          if ($home.Content -notmatch 'SangerVision') { throw 'Server did not start' }
+          if ($pageResponse.Content -notmatch 'SangerVision') { throw 'Server did not start' }
           Invoke-WebRequest "$base/static/favicon.png" -OutFile icon.png
           if ((Get-FileHash icon.png).Hash -ne (Get-FileHash App/vision/static/favicon.png).Hash) { throw 'Favicon mismatch' }
           Write-Host 'Installer, shortcut, local service and icon passed.'
