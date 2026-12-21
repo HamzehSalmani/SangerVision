@@ -41,11 +41,17 @@ SangerVision is an open-source app for reviewing Sanger chromatograms. Select a 
 | Platform | Download | Installation |
 | --- | --- | --- |
 | macOS · Apple Silicon | [macOS ZIP](https://github.com/HamzehSalmani/SangerVision/releases/download/v0.2.5/SangerVision-macOS-arm64.zip) | Extract the ZIP, move `SangerVision.app` to Applications and open it. |
-| Windows · x64 | [Windows ZIP](https://github.com/HamzehSalmani/SangerVision/releases/download/v0.2.5/SangerVision-Windows-x64.zip) | Extract the entire ZIP to a short path and run `Install.cmd`. The installer creates a desktop shortcut. |
+| Windows · x64 | [Download Setup.exe](https://github.com/HamzehSalmani/SangerVision/releases/download/v0.2.5/SangerVision-Setup-x64.exe) | Run the setup wizard once. Choose whether to create a desktop shortcut, then select **Install**. |
 
-The desktop app opens in your browser at [127.0.0.1:8742](http://127.0.0.1:8742). The macOS build requires Apple Silicon and macOS 26 or later. It was tested with a synthetic trace. It is ad hoc signed and has no Apple notarization. The [Windows Server 2022 smoke test](https://github.com/HamzehSalmani/SangerVision/actions/runs/50899884900) verified installation, desktop shortcut creation, local server startup and the browser icon. It did not exercise an interactive Windows desktop session.
+The desktop app opens in your browser at [127.0.0.1:8742](http://127.0.0.1:8742). The macOS build requires Apple Silicon and macOS 26 or later. It was tested with a synthetic trace. It is ad hoc signed and has no Apple notarization.
 
-On Windows, run `Install.cmd` once after extracting the whole ZIP. The console shows four setup stages and closes automatically. Use the SangerVision desktop shortcut for future launches.
+### Windows setup
+
+The offline installer includes the runtime and local references. It installs for the current Windows user. Save your work and close any running desktop instance before updating. If you installed with `Install.cmd`, run the wizard under the same Windows account to update in place.
+
+Launch SangerVision from the Start menu or the optional desktop shortcut. To uninstall, open **Settings → Apps → Installed apps** and select SangerVision. Local projects and reference data remain in `%LOCALAPPDATA%\SangerVision`.
+
+The installer is unsigned. Windows may display an unknown publisher warning. Verify the [release](https://github.com/HamzehSalmani/SangerVision/releases/tag/v0.2.5) and its SHA-256 digest before installation. The [ZIP package](https://github.com/HamzehSalmani/SangerVision/releases/download/v0.2.5/SangerVision-Windows-x64.zip) remains available.
 
 ## Review your first trace
 
