@@ -55,6 +55,30 @@ jobs:
           Invoke-WebRequest "$base/static/favicon.png" -OutFile icon.png
           if ((Get-FileHash icon.png).Hash -ne (Get-FileHash App/vision/static/favicon.png).Hash) { throw 'Favicon mismatch' }
           Write-Host 'Installer, shortcut, local service and icon passed.'
+      - name: Check the tab icon selected by Chrome in a fresh test profile
+        shell: pwsh
+        run: |
+          $profilePath = Join-Path $env:RUNNER_TEMP "sv-chrome-$env:GITHUB_RUN_ID"
+          $chrome = Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'
+          $url = 'http://127.0.0.1:8766/'
+          $argsList = @('--headless=new','--no-first-run','--no-default-browser-check','--remote-debugging-port=0', "--user-data-dir=`"$profilePath`"", $url)
+          $browser = Start-Process $chrome -ArgumentList $argsList -PassThru
+          try {
+            $portFile = Join-Path $profilePath 'DevToolsActivePort'
+            for ($i=0; $i -lt 40; $i++) {
+              Start-Sleep -Milliseconds 500
+              if (!(Test-Path $portFile)) { continue }
+              $port = Get-Content $portFile -TotalCount 1
+              if (!$port) { continue }
+              $tabs = Invoke-RestMethod "http://127.0.0.1:$port/json/list"
+              $tab = $tabs | Where-Object { $_.type -eq 'page' -and $_.url -eq $url } | Select-Object -First 1
+              if ($tab.faviconUrl) { break }
+            }
+            Write-Host "Chrome tab: $($tab.title) | Selected favicon: $($tab.faviconUrl)"
+            if ($tab.title -notmatch 'SangerVision' -or $tab.faviconUrl -notmatch '^http://127\.0\.0\.1:8766/(static/)?favicon\.(png|ico)(\?.*)?$') { throw 'Chrome did not select the app icon' }
+          } finally {
+            if (!$browser.HasExited) { Stop-Process -Id $browser.Id }
+          }
       - name: Show startup errors
         if: failure()
         shell: pwsh
