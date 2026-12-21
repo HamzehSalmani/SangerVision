@@ -80,7 +80,7 @@ for dest in (mac, win):
         (module / directory).mkdir()
     for name in ref_names:
         shutil.copy(Path("refs") / name, module / "refs")
-    for name in ["app.js", "app.css", "index.html", "favicon.png"] + [
+    for name in ["app.js", "app.css", "index.html", "favicon.png", "favicon.ico"] + [
         p.name for p in Path("static").glob("*.woff*")
     ]:
         shutil.copy(Path("static") / name, module / "static")

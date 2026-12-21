@@ -1,4 +1,4 @@
-# SangerVision 0.2.4
+# SangerVision 0.2.5
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-08786f.svg)](LICENSE)
 

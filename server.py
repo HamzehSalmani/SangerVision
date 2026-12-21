@@ -165,6 +165,11 @@ def main():
     return FileResponse(root / "static/index.html")
 
 
+@app.get("/favicon.ico")
+def favicon():
+    return FileResponse(root / "static/favicon.ico", media_type="image/x-icon")
+
+
 app.mount("/static", StaticFiles(directory=root / "static"))
 
 

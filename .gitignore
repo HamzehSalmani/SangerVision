@@ -30,3 +30,4 @@ node_modules/
 /static/*
 !/static/index.html
 !/static/favicon.png
+!/static/favicon.ico

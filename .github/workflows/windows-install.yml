@@ -76,6 +76,14 @@ jobs:
             }
             Write-Host "Chrome tab: $($tab.title) | Selected favicon: $($tab.faviconUrl)"
             if ($tab.title -notmatch 'SangerVision' -or $tab.faviconUrl -notmatch '^http://127\.0\.0\.1:8766/(static/)?favicon\.(png|ico)(\?.*)?$') { throw 'Chrome did not select the app icon' }
+            Invoke-WebRequest $tab.faviconUrl -OutFile selected-icon.bin
+            $iconName = ([uri]$tab.faviconUrl).Segments[-1]
+            $expected = Join-Path 'SangerVision Setup/App/vision/static' $iconName
+            if ((Get-FileHash selected-icon.bin).Hash -ne (Get-FileHash $expected).Hash) { throw 'Chrome icon content mismatch' }
+            if ($tab.faviconUrl -match 'v=2') {
+              Invoke-WebRequest "${url}favicon.ico" -OutFile fallback.ico
+              if ((Get-FileHash fallback.ico).Hash -ne (Get-FileHash 'SangerVision Setup/App/vision/static/favicon.ico').Hash) { throw 'Fallback mismatch' }
+            }
           } finally {
             if (!$browser.HasExited) { Stop-Process -Id $browser.Id }
           }

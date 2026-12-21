@@ -16,17 +16,23 @@ const assert = require("node:assert/strict");
     p.setDefaultTimeout(4500);
     const q = (s) => p.locator(s);
     await p.goto("http://127.0.0.1:8763");
-    const icon = await q('link[rel="icon"]').getAttribute("href");
-    assert.equal(icon, "/static/favicon.png");
-    assert.deepEqual(
-      await p.evaluate(async (src) => {
+    const icons = await q('link[rel="icon"]').evaluateAll((nodes) =>
+      nodes.map((n) => n.getAttribute("href")),
+    );
+    assert.deepEqual(icons, [
+      "/static/favicon.png?v=2",
+      "/static/favicon.ico?v=2",
+    ]);
+    for (const src of [...icons, "/favicon.ico"]) {
+      const size = await p.evaluate(async (src) => {
         const image = new Image();
         image.src = src;
         await image.decode();
         return [image.naturalWidth, image.naturalHeight];
-      }, icon),
-      [32, 32],
-    );
+      }, src);
+      assert.equal(size[0], size[1]);
+      assert([16, 32, 64].includes(size[0]));
+    }
     const next = () => q(".tourCard .primary").click();
     const title = q("#tourTitle");
     await title.waitFor();
