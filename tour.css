@@ -1,0 +1,94 @@
+.walkthrough[open] {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+  color: var(--ink);
+}
+.walkthrough::backdrop {
+  background: transparent;
+}
+.walkthrough.noSpot {
+  background: #05192e99;
+}
+.tourSpot,
+.tourCard {
+  position: absolute;
+  border-radius: 14px;
+}
+.tourSpot {
+  box-shadow:
+    0 0 0 2px #48dbca,
+    0 0 0 100vmax #05192e99;
+  pointer-events: none;
+}
+.tourCard {
+  width: min(375px, calc(100vw - 22px));
+  max-height: calc(100dvh - 22px);
+  overflow: auto;
+  background: var(--card);
+  padding: 18px;
+  box-shadow: 0 12px 60px #02172850;
+  border: 1px solid var(--line);
+  text-align: start;
+}
+.tourTop,
+.tourActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.tourTop {
+  font-weight: 600;
+  color: var(--teal);
+}
+.tourTop button {
+  margin-inline-start: auto;
+}
+.tourMeter {
+  height: 4px;
+  background: var(--line);
+  border-radius: 5px;
+  margin-top: 10px;
+}
+.tourMeter div {
+  height: 100%;
+  background: var(--teal);
+  border-radius: 5px;
+}
+.tourCard h2 {
+  font-size: 18px;
+  margin: 17px 0 6px;
+}
+.tourCard p {
+  font-size: 14px;
+  line-height: 1.9;
+  margin: 0 0 18px;
+  color: var(--ink);
+}
+.tourActions .skipTour {
+  margin-inline-end: auto;
+}
+.tourActions .primary {
+  min-width: 72px;
+}
+header > .plain.replayTour {
+  display: inline-flex;
+}
+@media (max-width: 480px) {
+  header > .plain.replayTour {
+    font-size: 11px;
+    padding: 4px;
+  }
+  header > .plain.replayTour svg {
+    display: none;
+  }
+}

@@ -1,0 +1,46 @@
+.peakZoom {
+  width: 100%;
+  display: block;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin-block: 6px;
+}
+.actionRow {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-block: 7px;
+  align-items: center;
+}
+.actionRow button,
+.actionRow select {
+  font-size: 12px;
+  padding: 5px 8px;
+}
+.examiner {
+  padding-bottom: 6px;
+  overflow-wrap: anywhere;
+}
+.examiner small,
+.qualityReport small {
+  display: block;
+}
+.qcAlert {
+  color: var(--warn);
+  padding: 5px 10px;
+  font-size: 12px;
+  background: var(--soft);
+  display: block;
+}
+.evidenceTag {
+  display: block;
+  line-height: 1.4;
+  font-size: 11px;
+}
+.evidenceTag.Strong {
+  color: var(--teal);
+}
+.evidenceTag.Artifact,
+.evidenceTag.Unusable {
+  color: var(--warn);
+}

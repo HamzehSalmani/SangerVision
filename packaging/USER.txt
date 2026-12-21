@@ -1,0 +1,9 @@
+Local research and expert review
+Mac Apple Silicon — Extract, copy SangerVision.app to Applications, then launch.
+Windows x64 — Extract the entire archive to a short path and run Install.cmd. A desktop shortcut is created.
+The app opens in your default browser at http://127.0.0.1:8742. Its local service stays up until the process exits or you log out. Close it before updating.
+Data lives under ~/Library/Application Support/SangerVision on macOS or %LOCALAPPDATA%\SangerVision on Windows. The database is local and not encrypted by this app. Protect this directory and saved exports. No data is migrated from the development instance.
+Trace analysis is offline. Public reference downloads, online HGVS normalization and database lookups require internet access and send the selected identifiers. Use only where allowed.
+Research software. Screening thresholds, QC warnings and genotypes are provisional. Review independent evidence.
+
+On first launch, follow the guided tour. Select your files and choose a gene or automatic detection. Click About in the footer for version and developer details.

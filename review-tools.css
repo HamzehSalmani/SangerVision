@@ -1,0 +1,225 @@
+.reviewTool {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+  margin: 12px 0;
+  background: var(--soft);
+  overflow-wrap: anywhere;
+}
+.reviewTool summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--teal);
+}
+.reviewTool summary svg {
+  vertical-align: middle;
+  margin-inline: 6px;
+}
+.reviewTool small,
+.reviewTool code,
+.reviewTool input,
+.reviewTool button,
+.reviewTool bdi {
+  display: block;
+  max-width: 100%;
+  margin-block: 8px;
+  white-space: normal;
+}
+.reviewTool [role="alert"] {
+  color: var(--warn);
+}
+.reviewTool a {
+  color: var(--teal);
+}
+.annotationRow {
+  border-block-start: 1px solid var(--line);
+  padding-block: 6px;
+}
+.annotationRow small {
+  margin-block: 3px;
+}
+.builder > small {
+  display: block;
+  margin: 10px 0;
+}
+.reportFields,
+.reportMeta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-block: 10px;
+}
+.reportFields label,
+.reportFields input,
+.builder textarea {
+  min-width: 0;
+  width: 100%;
+}
+.builder > label:has(input) {
+  display: inline-flex;
+  align-items: center;
+  margin-inline-end: 12px;
+  gap: 4px;
+}
+.reportPage {
+  font-size: 13px;
+  border: 1px solid #dfe6eb;
+  border-radius: 8px;
+  padding: 20px;
+  background: #fff;
+  color: #183346;
+  overflow-wrap: anywhere;
+  margin: 10px 0;
+  line-height: 1.75;
+}
+.reportPage p,
+.reportPage small {
+  color: #43586a;
+  white-space: pre-wrap;
+}
+.reportPage h4 {
+  color: #08665f;
+  margin: 14px 0 6px;
+}
+.reportPage h2 {
+  color: #163d50;
+  font-size: 17px;
+}
+.reportTop {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  border-bottom: 2px solid #08766f;
+  padding-bottom: 12px;
+  color: #08766f;
+}
+.reportTop img {
+  max-width: 80px;
+  max-height: 60px;
+}
+.reportTop time {
+  margin-inline-start: auto;
+  font-size: 12px;
+}
+.reportMeta {
+  background: #f2f6f7;
+  padding: 12px;
+}
+.reportMeta small {
+  display: block;
+}
+.reportPage section {
+  border-block-start: 1px solid #dfe6eb;
+  padding: 9px 0;
+  break-inside: avoid;
+}
+.reportEnd {
+  border-block-start: 1px solid #cad7db;
+  color: #43586a;
+  font-size: 12px;
+  margin-top: 18px;
+  padding-top: 12px;
+}
+.reportPage .reportWarn {
+  color: #934800;
+}
+.reconstruction {
+  border-radius: 8px;
+  background: var(--soft);
+  padding: 10px;
+  margin-top: 8px;
+}
+.reconstruction code {
+  display: block;
+  overflow-wrap: anywhere;
+  letter-spacing: 1px;
+  font-size: 12px;
+}
+@media (max-width: 540px) {
+  .reportFields,
+  .reportMeta {
+    grid-template-columns: 1fr;
+  }
+  .reportPage {
+    padding: 10px;
+  }
+}
+@media print {
+  .app > .workspace,
+  .app > .overlay,
+  .app > dialog {
+    display: none !important;
+  }
+  .app > .print .reportPage {
+    padding: 0;
+    margin: 0;
+    border: none;
+    font-size: 11pt;
+    color-scheme: light;
+    print-color-adjust: exact;
+  }
+  .reportTop,
+  .reportMeta,
+  .reportEnd {
+    break-inside: avoid;
+  }
+  .reportPage h4 {
+    break-after: avoid;
+  }
+}
+.reviewTool .primary,
+.builder .primary {
+  min-height: 36px;
+}
+.reviewTool[open] summary {
+  margin-bottom: 8px;
+}
+.reportPage p[dir="ltr"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+}
+.reportPage .reportMeta {
+  font-size: 13px;
+}
+.modal:has(.builder) .heading {
+  z-index: 1;
+}
+.variantLookup {
+  padding: 0;
+  overflow: hidden;
+}
+.variantLookup button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 10px 12px;
+  margin: 0;
+  color: var(--teal);
+  font-weight: 600;
+  background: transparent;
+  border: 0;
+}
+.variantLookup button span {
+  margin-inline-start: auto;
+}
+.variantLookup button:hover {
+  background: var(--tint);
+}
+.variantLookup [role] {
+  padding: 0 12px 10px;
+  font-size: 13px;
+}
+.variantLookup .annotationRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 4px;
+}
+.variantLookup .annotationRow small {
+  flex-shrink: 0;
+}

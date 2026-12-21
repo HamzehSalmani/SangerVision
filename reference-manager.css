@@ -1,0 +1,412 @@
+.refLaunch,
+.coverageLink,
+.refAlert {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding: 5px 9px;
+  font-size: 12px;
+  color: var(--teal);
+}
+.refLaunch bdi {
+  min-width: 0;
+}
+.start .refLaunch {
+  padding: 10px 16px;
+  gap: 12px;
+  color: var(--ink);
+  font-size: 14px;
+}
+.refLaunch svg,
+.start .refLaunch bdi,
+.refHead > svg {
+  color: var(--teal);
+}
+.refAlert {
+  width: 100%;
+  background: color-mix(in srgb, var(--warn) 7%, var(--card));
+  color: var(--warn);
+  border: 0;
+  border-radius: 0;
+  padding: 8px;
+}
+.refDialog {
+  width: min(610px, calc(100vw - 20px));
+  max-width: none;
+  max-height: min(92dvh, 850px);
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  color: var(--ink);
+  background: var(--card);
+  box-shadow: 0 18px 90px #07172844;
+  overflow: hidden;
+}
+.refDialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.refDialog::backdrop {
+  background: #051b2d70;
+  backdrop-filter: blur(3px);
+}
+.refDialog button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-height: 34px;
+}
+.refDialog :is(select, input, textarea) {
+  padding: 8px 10px;
+  width: 100%;
+  margin: 0;
+}
+.refDialog label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  min-width: 0;
+}
+.refDialog label :is(input, select) {
+  font-size: 14px;
+}
+.refDialog select {
+  width: auto;
+}
+.refDialog small {
+  display: block;
+  line-height: 1.65;
+}
+.refHead {
+  padding: 14px 22px;
+  border-bottom: 1px solid var(--line);
+}
+.refHead h2 {
+  font-size: 17px;
+}
+.refBody {
+  padding: 18px 22px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.refLine,
+.refRow,
+.refChosen,
+.refFetch,
+.panelActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.refLine {
+  flex-wrap: wrap;
+}
+.refLine > *,
+.refRow > *,
+.refPair > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.refLine:has(> label:not(.refQuery)) {
+  align-items: flex-end;
+}
+.refGrow,
+.refQuery {
+  flex: 1 1 0;
+}
+.refTabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border-radius: 11px;
+  padding: 4px;
+  background: var(--bg);
+  gap: 4px;
+}
+.refTabs button {
+  padding: 9px 4px;
+  color: var(--muted);
+  border-color: transparent;
+  background: transparent;
+}
+.refTabs button[aria-pressed="true"] {
+  color: var(--teal);
+  background: var(--card);
+  box-shadow: 0 1px 5px #05273518;
+  border-color: var(--line);
+  font-weight: 600;
+}
+.refHelp {
+  color: var(--muted);
+  line-height: 1.8;
+  margin: 14px 0 18px;
+}
+.refGenes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding: 14px 0;
+}
+.refGenes button {
+  min-height: 30px;
+  background: var(--soft);
+  font-size: 12px;
+}
+.refDialog .refQuery {
+  display: flex;
+  align-items: center;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  padding-inline: 10px 0;
+  color: var(--muted);
+}
+.refQuery input {
+  border: 0;
+  background: none;
+  color: var(--ink);
+}
+.refQuery:focus-within {
+  outline: 2px solid var(--teal);
+}
+.refQuery input:focus-visible {
+  outline: none;
+}
+.refResults {
+  max-height: clamp(140px, 32dvh, 292px);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin: 12px 0;
+}
+.refResults p {
+  padding: 18px;
+  text-align: center;
+  color: var(--muted);
+}
+.refRow {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 0;
+  border: 0;
+  text-align: start;
+  justify-content: flex-start;
+}
+.refRow:focus-visible {
+  outline-offset: -2px;
+}
+.refRow + .refRow {
+  border-top: 1px solid var(--line);
+}
+.refRow small:last-child {
+  margin-inline-start: auto;
+}
+.refRow[aria-pressed="true"],
+.refChosen {
+  background: var(--tint);
+  color: var(--teal);
+}
+.refChosen {
+  margin: 12px 0 0;
+  padding: 10px;
+  border-radius: 8px;
+}
+.refChosen > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.refDialog .refChosen small {
+  color: var(--ink);
+  margin-top: 4px;
+}
+.refChosen + .refResults {
+  max-height: clamp(100px, 21dvh, 200px);
+}
+.refTick {
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--card);
+  flex: none;
+}
+[aria-pressed="true"] .refTick {
+  background: #08766f;
+  color: white;
+  border-color: transparent;
+}
+.refDialog .mane {
+  font-size: 10px;
+  padding: 2px 5px;
+  line-height: 1.4;
+  background: var(--bg);
+  border-radius: 4px;
+  color: var(--teal);
+}
+.refFetch {
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+.refFetch small {
+  flex: 1 1 175px;
+}
+.refFetch button {
+  max-width: 100%;
+  color: var(--teal);
+}
+.refDialog summary {
+  color: var(--teal);
+  cursor: pointer;
+  margin: 10px 0;
+}
+.refDialog textarea {
+  display: block;
+  margin: 8px 0;
+}
+.panelItem,
+.refTarget {
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  margin-top: 12px;
+  overflow: hidden;
+}
+.panelActions,
+.targetInfo {
+  padding: 4px 10px;
+  background: var(--soft);
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.targetInfo {
+  padding: 10px 14px;
+  line-height: 2;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.refTarget {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  background: var(--soft);
+}
+.refTarget .refLine bdi {
+  font-weight: 600;
+  flex: 1;
+}
+.refPair {
+  display: grid;
+  grid-template-columns: 2fr 72px 1.5fr 1.5fr auto;
+  gap: 8px;
+  align-items: end;
+}
+.refFoot {
+  padding: 14px 22px;
+  border-top: 1px solid var(--line);
+  background: var(--soft);
+}
+.refFoot [role="status"] {
+  margin-bottom: 8px;
+  color: var(--warn);
+  font-size: 13px;
+}
+.refDialog .refScope {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.refFoot .refLine {
+  align-items: center;
+}
+.targetCoverage {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.targetCoverage button {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding: 10px;
+}
+.targetCoverage progress {
+  width: 100%;
+  height: 6px;
+  grid-column: 1/-1;
+  accent-color: var(--teal);
+}
+.targetCoverage button:disabled {
+  opacity: 1;
+  color: var(--warn);
+  background: var(--soft);
+}
+@media (max-width: 560px) {
+  .refHead,
+  .refBody,
+  .refFoot {
+    padding: 12px;
+  }
+  .refDialog {
+    max-height: 96dvh;
+  }
+  .refLine {
+    gap: 7px;
+  }
+  .refTabs button {
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+  }
+  .refDialog .refQuery,
+  .refFoot .refScope {
+    flex-basis: 100%;
+  }
+  .refDialog .refScope select {
+    flex: 1;
+  }
+  .refRow {
+    flex-wrap: wrap;
+    gap: 7px;
+    font-size: 12px;
+  }
+  .refRow .mane {
+    display: none;
+  }
+  .refPair {
+    grid-template-columns: 1fr 1fr;
+  }
+  .refPair .icon {
+    grid-column: 2;
+    justify-self: end;
+  }
+  .refBody > .refLine > label.refGrow {
+    flex-basis: 100%;
+  }
+  .refDialog .refFoot button {
+    padding-inline: 8px;
+  }
+  .refFoot .refLine {
+    justify-content: flex-end;
+  }
+  .refChosen {
+    font-size: 12px;
+  }
+  .refLaunch {
+    flex-wrap: wrap;
+  }
+}
+.readPanel {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  color: var(--teal);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.refDialog .refFoot .refLine {
+  align-items: center;
+}
+.refDialog .refFoot button {
+  max-width: 100%;
+}
