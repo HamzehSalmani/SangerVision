@@ -1404,3 +1404,11 @@ footer .aboutVersion:hover {text-decoration: underline;}
 .aboutRelease {display: grid; gap: 12px; padding: 12px;}
 .aboutRelease strong {font-size: 20px; color: var(--teal);}
 .aboutRelease a {color: var(--teal); overflow-wrap: anywhere; width: fit-content; max-width: 100%;}
+.start .researchNotice {
+  max-width: min(530px, 92vw);
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.7;
+}
+.start .researchNotice strong {display:block; color:var(--ink)}

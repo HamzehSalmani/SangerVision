@@ -87,6 +87,13 @@ const assert = require("node:assert/strict");
       const about = q(".aboutRelease");
       await about.waitFor();
       const details = await about.innerText();
+      assert(details.includes("Apache License 2.0") && details.includes("RUO"));
+      if (width === 1450)
+        assert(
+          details.includes(
+            "Not intended for clinical diagnosis. All results require independent expert verification.",
+          ),
+        );
       assert(
         details.includes(release.version) &&
           details.includes(release.developer),

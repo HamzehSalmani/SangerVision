@@ -1,3 +1,4 @@
+import { ResearchNotice } from "./research";
 import release from "./packaging/release.json";
 import { Tour } from "./tour";
 import { Examiner, Compare, Projects } from "./examiner";
@@ -1206,6 +1207,7 @@ function App() {
               "فقط فایل‌های انتخابی شما باز می‌شوند. با بازخوانی صفحه، فایل‌ها بسته می‌شوند.",
             )}
           </p>
+          <ResearchNotice fa={fa} />
         </main>
       ) : (
         <div className="workspace">
@@ -2306,10 +2308,7 @@ function App() {
             {t("About", "درباره")} <bdi dir="ltr">v{release.version}</bdi>
           </button>
           ● &nbsp;{" "}
-          {t(
-            "Research use · expert review required",
-            "کاربرد پژوهشی · نیازمند بررسی کارشناس",
-          )}
+          {t("For Research Use Only (RUO).", "فقط برای استفادهٔ پژوهشی (RUO).")}
         </span>
         <span dir={fa ? "rtl" : "ltr"}>
           {reads.length} {t(reads.length === 1 ? "read" : "reads", "خوانش")} ·{" "}
@@ -2372,12 +2371,10 @@ function App() {
               {panel === "about" && (
                 <section className="aboutRelease" dir={fa ? "rtl" : "ltr"}>
                   <strong dir="ltr">SangerVision · v{release.version}</strong>
-                  <p>
-                    {t(
-                      "Sanger trace analysis for research and expert review.",
-                      "تحلیل کروماتوگرام‌های سنگر برای پژوهش و بازبینی کارشناس.",
-                    )}
-                  </p>
+                  <ResearchNotice fa={fa} />
+                  <div dir="ltr">
+                    Apache License 2.0 · © 2026 {release.developer}
+                  </div>
                   <div>
                     {t("Developer", "توسعه‌دهنده")} ·{" "}
                     <bdi dir="ltr">{release.developer}</bdi>

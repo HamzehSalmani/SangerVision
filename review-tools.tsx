@@ -1,3 +1,4 @@
+import { ResearchNotice } from "./research";
 import React, { useState } from "react";
 import { Database, FileCheck2, Printer } from "lucide-react";
 import { zygosityText } from "./zygosity";
@@ -579,9 +580,10 @@ export function Report({ a, current, lab, logo, log, t, fa, settings, notes }) {
         </>
       )}
       <div className="reportEnd">
+        <ResearchNotice fa={fa} />
         {t(
-          "Research review only. The result is limited to the sequenced region and requires expert verification.",
-          "صرفاً برای بازبینی پژوهشی. نتیجه محدود به ناحیهٔ خوانده‌شده است و نیاز به بررسی کارشناس دارد.",
+          "Results are limited to the sequenced region.",
+          "نتایج به ناحیهٔ توالی‌یابی‌شده محدودند.",
         )}
       </div>
     </article>

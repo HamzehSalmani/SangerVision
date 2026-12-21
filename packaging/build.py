@@ -71,6 +71,8 @@ for dest in (mac, win):
     module.mkdir()
     for f in "analysis annotation controls evidence nomenclature panels reads reference server zygosity".split():
         shutil.copy(f + ".py", module)
+    for document in ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"):
+        shutil.copy(document, module)
     shutil.copy("packaging/start.py", module)
     (module / "USER.txt").write_text(guide, encoding="utf-8")
     for directory in ["static", "refs", "licenses"]:

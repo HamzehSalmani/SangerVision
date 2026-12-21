@@ -1,19 +1,35 @@
 # SangerVision
 
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-08786f.svg)](LICENSE)
+
 **English** · [راهنمای فارسی](README.fa.md)
 
 SangerVision is a local app for reviewing Sanger sequencing chromatograms. Compare forward and reverse reads against a reference, click a peak to inspect a base, or select a range to preview how a proposed change would be written in HGVS notation. The interface and guided tour are available in English and Persian.
 
-**For research and expert review.** Variant suggestions, zygosity estimates and quality flags are provisional. SangerVision has not been validated for clinical diagnosis.
+> **For Research Use Only (RUO).**<br>
+> Not intended for clinical diagnosis. All results require independent expert verification.
+
+![Paired synthetic HBB traces showing the selected base, HGVS preview and peak evidence](docs/screenshots/trace-en.png)
+
+*Two synthetic reads show the same mixed signal at HBB c.20. The inspector shows the evidence for each direction. No patient data was used.*
+
+<details>
+<summary>View the reference selector and Persian interface</summary>
+
+![Selecting the HBB whole-gene reference for two reads](docs/screenshots/reference.png)
+
+![Reviewing the same synthetic traces in Persian](docs/screenshots/trace-fa.png)
+
+</details>
 
 ## Download and install
 
-[Release notes for v0.2.1](https://github.com/HamzehSalmani/SangerVision/releases/tag/v0.2.1)
+[Release notes for v0.2.2](https://github.com/HamzehSalmani/SangerVision/releases/tag/v0.2.2)
 
 | Platform | Download | Installation |
 | --- | --- | --- |
-| macOS · Apple Silicon | [macOS ZIP](https://github.com/HamzehSalmani/SangerVision/releases/download/v0.2.1/SangerVision-macOS-arm64.zip) | Extract the ZIP, move `SangerVision.app` to Applications and open it. |
-| Windows · x64 | [Windows ZIP](https://github.com/HamzehSalmani/SangerVision/releases/download/v0.2.1/SangerVision-Windows-x64.zip) | Extract the entire ZIP to a short path and run `Install.cmd`. The installer creates a desktop shortcut. |
+| macOS · Apple Silicon | [macOS ZIP](https://github.com/HamzehSalmani/SangerVision/releases/download/v0.2.2/SangerVision-macOS-arm64.zip) | Extract the ZIP, move `SangerVision.app` to Applications and open it. |
+| Windows · x64 | [Windows ZIP](https://github.com/HamzehSalmani/SangerVision/releases/download/v0.2.2/SangerVision-Windows-x64.zip) | Extract the entire ZIP to a short path and run `Install.cmd`. The installer creates a desktop shortcut. |
 
 The desktop app opens in your browser at [127.0.0.1:8742](http://127.0.0.1:8742). The macOS build was tested with a synthetic trace. The Windows package was checked for completeness, but execution on Windows is still untested.
 
@@ -54,5 +70,9 @@ npm run build
 The source launcher uses [127.0.0.1:8741](http://127.0.0.1:8741). Archive import uses `bsdtar` on macOS and Linux or `tar.exe` on Windows. Online reference downloads require `curl`.
 
 Run the Python tests with `.venv/bin/python -m pytest -q`. The private archive test skips when its fixtures are absent. Some browser tests in `integration.py` also require local fixtures outside this repository. Building desktop packages requires the runtime and icon assets referenced by [the packaging script](packaging/build.py).
+
+## License
+
+Copyright © 2026 Hamzeh Salmani. The original SangerVision code is licensed under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE) and [third-party notices](THIRD_PARTY_NOTICES.md) for attribution and bundled components.
 
 Developed by [Hamzeh Salmani](https://github.com/HamzehSalmani).
