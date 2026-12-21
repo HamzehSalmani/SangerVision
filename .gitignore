@@ -29,3 +29,4 @@ node_modules/
 !refs/hg38_NM_*.json.gz
 /static/*
 !/static/index.html
+!/static/favicon.png
