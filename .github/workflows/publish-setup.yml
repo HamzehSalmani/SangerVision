@@ -1,0 +1,40 @@
+name: Publish verified Windows installer
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: Successful Windows Setup workflow run ID
+        required: true
+        type: string
+      digest:
+        description: SHA-256 of the tested EXE from the compiler log
+        required: true
+        type: string
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Attach a verified installer to the matching release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_ID: ${{ inputs.build }}
+          EXPECTED: ${{ inputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$BUILD_ID" =~ ^[0-9]+$ && "$EXPECTED" =~ ^[A-Fa-f0-9]{64}$ ]]
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_ID")
+          jq -e '.conclusion=="success" and .head_branch=="main" and .path==".github/workflows/setup.yml" and .event=="workflow_dispatch"' <<< "$run"
+          commit=$(jq -r .head_sha <<< "$run")
+          version=$(gh api "repos/$GITHUB_REPOSITORY/contents/packaging/release.json?ref=$commit" --jq .content | base64 -d | jq -r .version)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh run download "$BUILD_ID" -R "$GITHUB_REPOSITORY" -n SangerVision-Setup-x64
+          file=SangerVision-Setup-x64.exe
+          echo "$EXPECTED  $file" | sha256sum --check
+          gh release upload "v$version" -R "$GITHUB_REPOSITORY" "$file"
+          actual=$(gh release view "v$version" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | select(.name=="SangerVision-Setup-x64.exe") | .digest')
+          [[ "$actual" == "sha256:${EXPECTED,,}" ]]
