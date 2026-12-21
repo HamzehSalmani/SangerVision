@@ -1,0 +1,43 @@
+name: Build and test Windows Setup
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  setup:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: packaging/windows
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify the released Windows payload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = (Get-Content ../release.json -Raw | ConvertFrom-Json).version
+          gh release download "v$version" -R $env:GITHUB_REPOSITORY -p SangerVision-Windows-x64.zip -O payload.zip
+          $digest = gh release view "v$version" -R $env:GITHUB_REPOSITORY --json assets --jq '.assets[] | select(.name=="SangerVision-Windows-x64.zip") | .digest'
+          if ("sha256:$((Get-FileHash payload.zip).Hash)" -ne $digest) { throw 'ZIP integrity mismatch' }
+          Expand-Archive payload.zip source
+          if ((Get-FileHash source/App/vision/start.py).Hash -ne (Get-FileHash ../start.py).Hash) { throw 'Launcher mismatch' }
+      - name: Compile the graphical installer
+        run: |
+          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $compiler)) { choco install innosetup --version=6.4.3 -y --no-progress }
+          $version = (Get-Content ../release.json -Raw | ConvertFrom-Json).version
+          ./artwork.ps1
+          & $compiler /Qp "/DReleaseVersion=$version" SangerVision.iss
+          if ($LASTEXITCODE) { throw 'Installer compilation failed' }
+          Get-FileHash output/*.exe | Format-List
+      - name: Install, launch, upgrade and uninstall
+        run: ./test.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SangerVision-Setup-x64
+          path: packaging/windows/output/SangerVision-Setup-x64.exe
+          if-no-files-found: error
+          compression-level: 0
