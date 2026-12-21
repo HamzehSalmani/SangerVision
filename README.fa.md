@@ -1,4 +1,4 @@
-# SangerVision 0.2.2
+# SangerVision 0.2.3
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-08786f.svg)](LICENSE)
 
@@ -28,6 +28,8 @@ SangerVision ابزاری متن‌باز برای بازبینی کروماتو
 - **با رابط و تور آموزشی فارسی یا انگلیسی کار کنید.** کد تحلیل با مجوز [Apache 2.0](LICENSE) در دسترس است.
 
 [نمای انتخاب مرجع](docs/screenshots/reference.png) · [نمای انگلیسی بررسی پیک‌ها](docs/screenshots/trace-en.png)
+
+نسخهٔ مک برای Apple Silicon و macOS 26 یا جدیدتر ساخته شده است. بسته امضای محلی دارد و تأیید رسمی اپل را دریافت نکرده است.
 
 ## اجرای کد منبع
 

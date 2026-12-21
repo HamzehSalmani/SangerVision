@@ -36,14 +36,14 @@ SangerVision is an open-source app for reviewing Sanger chromatograms. Select a 
 
 ## Download and install
 
-[Release notes for v0.2.2](https://github.com/HamzehSalmani/SangerVision/releases/tag/v0.2.2)
+[Release notes for v0.2.3](https://github.com/HamzehSalmani/SangerVision/releases/tag/v0.2.3)
 
 | Platform | Download | Installation |
 | --- | --- | --- |
-| macOS · Apple Silicon | [macOS ZIP](https://github.com/HamzehSalmani/SangerVision/releases/download/v0.2.2/SangerVision-macOS-arm64.zip) | Extract the ZIP, move `SangerVision.app` to Applications and open it. |
-| Windows · x64 | [Windows ZIP](https://github.com/HamzehSalmani/SangerVision/releases/download/v0.2.2/SangerVision-Windows-x64.zip) | Extract the entire ZIP to a short path and run `Install.cmd`. The installer creates a desktop shortcut. |
+| macOS · Apple Silicon | [macOS ZIP](https://github.com/HamzehSalmani/SangerVision/releases/download/v0.2.3/SangerVision-macOS-arm64.zip) | Extract the ZIP, move `SangerVision.app` to Applications and open it. |
+| Windows · x64 | [Windows ZIP](https://github.com/HamzehSalmani/SangerVision/releases/download/v0.2.3/SangerVision-Windows-x64.zip) | Extract the entire ZIP to a short path and run `Install.cmd`. The installer creates a desktop shortcut. |
 
-The desktop app opens in your browser at [127.0.0.1:8742](http://127.0.0.1:8742). The macOS build was tested with a synthetic trace. The Windows package was checked for completeness, but execution on Windows is still untested.
+The desktop app opens in your browser at [127.0.0.1:8742](http://127.0.0.1:8742). The macOS build requires Apple Silicon and macOS 26 or later. It was tested with a synthetic trace. It is ad hoc signed and has no Apple notarization. The Windows package was checked for completeness, but execution on Windows is still untested.
 
 ## Review your first trace
 

@@ -156,6 +156,9 @@ subprocess.run(
     ],
     check=True,
 )
+# Seal the complete bundle after staging its resources. This is an ad hoc signature.
+subprocess.run(["codesign", "--force", "--sign", "-", str(app)], check=True)
+subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], check=True)
 for dest in [app, win.parent]:
     name = (
         "SangerVision-macOS-arm64.zip"
