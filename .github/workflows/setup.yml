@@ -23,7 +23,7 @@ jobs:
           $digest = gh release view "v$version" -R $env:GITHUB_REPOSITORY --json assets --jq '.assets[] | select(.name=="SangerVision-Windows-x64.zip") | .digest'
           if ("sha256:$((Get-FileHash payload.zip).Hash)" -ne $digest) { throw 'ZIP integrity mismatch' }
           Expand-Archive payload.zip source
-          if ((Get-FileHash source/App/vision/start.py).Hash -ne (Get-FileHash ../start.py).Hash) { throw 'Launcher mismatch' }
+          if ((Get-Content source/App/vision/start.py -Raw).Replace("`r`n","`n") -cne (Get-Content ../start.py -Raw).Replace("`r`n","`n")) { throw 'Launcher mismatch' }
       - name: Compile the graphical installer
         run: |
           $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
