@@ -4,14 +4,26 @@
 
 **English** · [راهنمای فارسی](README.fa.md)
 
-SangerVision is a local app for reviewing Sanger sequencing chromatograms. Compare forward and reverse reads against a reference, click a peak to inspect a base, or select a range to preview how a proposed change would be written in HGVS notation. The interface and guided tour are available in English and Persian.
+**Click a peak. Compare both reads. Preview the HGVS change in the same view.**
+
+SangerVision is an open-source app for reviewing Sanger chromatograms. Select a base or range to investigate a change, even if it isn't in the suggested findings.
+
+[Download for macOS or Windows](https://github.com/HamzehSalmani/SangerVision/releases/latest) · [First review](#review-your-first-trace)
 
 > **For Research Use Only (RUO).**<br>
 > Not intended for clinical diagnosis. All results require independent expert verification.
 
 ![Paired synthetic HBB traces showing the selected base, HGVS preview and peak evidence](docs/screenshots/trace-en.png)
 
-*Two synthetic reads show the same mixed signal at HBB c.20. The inspector shows the evidence for each direction. No patient data was used.*
+**Read the example.** At HBB `c.20`, the second peak reaches **65.5%** of the main peak in the forward read and **72.4%** in the reverse read. The inspector shows both ratios alongside the HGVS preview, `NM_000518.5:c.20A>T`. These are peak-height ratios, not variant allele fractions. Both traces are synthetic.
+
+## Why choose SangerVision?
+
+- **See why a site was flagged.** Compare base quality, peak ratios, the selected threshold and agreement between reads. When evidence is weak, inspect the warning before recording a decision.
+- **Investigate a change by hand.** Select a range, choose an edit and preview its HGVS description. For supported deletions in repeats, compare equivalent intervals with the normalized name.
+- **Check results against your own controls.** Compare a batch with expected variants and review unresolved cases separately. Reuse a custom gene panel across runs.
+- **Keep traces on your computer.** Review reads offline with installed references. Optional online lookups can send selected identifiers or variant details. [See data handling](#data-and-privacy).
+- **Work in English or Persian.** Switch languages in the workspace or guided tour. The analysis code is available under [Apache 2.0](LICENSE).
 
 <details>
 <summary>View the reference selector and Persian interface</summary>
