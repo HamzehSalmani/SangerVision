@@ -1,0 +1,60 @@
+name: Windows installer smoke test
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release tag
+        required: true
+        type: string
+      sha256:
+        description: Expected Windows ZIP SHA-256
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - name: Verify and extract the release
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+          DIGEST: ${{ inputs.sha256 }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ($env:VERSION -notmatch '^v\d+\.\d+\.\d+$') { throw 'Invalid tag' }
+          gh release download $env:VERSION -R $env:GITHUB_REPOSITORY -p SangerVision-Windows-x64.zip -O setup.zip
+          if ((Get-FileHash setup.zip).Hash -ne $env:DIGEST) { throw 'Wrong installer digest' }
+          Expand-Archive -LiteralPath setup.zip -DestinationPath 'SangerVision Setup'
+      - name: Run Install.cmd and check the desktop shortcut and local app
+        shell: pwsh
+        working-directory: SangerVision Setup
+        env:
+          VISION_DESKTOP_TEST: '1'
+        run: |
+          cmd.exe /d /c 'call Install.cmd <nul'
+          if ($LASTEXITCODE -ne 0) { throw "Install.cmd failed with code $LASTEXITCODE" }
+          $desktop = [Environment]::GetFolderPath('Desktop')
+          $link = Join-Path $desktop 'SangerVision.lnk'
+          if (!(Test-Path $link)) { throw 'Missing shortcut' }
+          $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+          if (!(Test-Path $shortcut.TargetPath)) { throw 'Invalid shortcut target' }
+          $base = 'http://127.0.0.1:8766'
+          for ($i=0; $i -lt 45; $i++) {
+            try {
+              $home = Invoke-WebRequest "$base/" -TimeoutSec 2
+              if ($home.Content -match 'SangerVision') { break }
+            } catch {}
+            Start-Sleep 1
+          }
+          if ($home.Content -notmatch 'SangerVision') { throw 'Server did not start' }
+          Invoke-WebRequest "$base/static/favicon.png" -OutFile icon.png
+          if ((Get-FileHash icon.png).Hash -ne (Get-FileHash App/vision/static/favicon.png).Hash) { throw 'Favicon mismatch' }
+          Write-Host 'Installer, shortcut, local service and icon passed.'
+      - name: Show startup errors
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-Content "$env:LOCALAPPDATA\SangerVision\startup.log" -Tail 40 -ErrorAction SilentlyContinue
