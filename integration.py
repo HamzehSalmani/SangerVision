@@ -27,6 +27,7 @@ with subprocess.Popen(
                 break
             except OSError:
                 time.sleep(0.25)
+        subprocess.run(["node", "import-ui.cjs"], check=True)
         subprocess.run(["node", "tour-ui.cjs"], check=True)
         subprocess.run(["node", "workspace-ui.cjs"], check=True)
         subprocess.run(["node", "trace-ui.cjs"], check=True)

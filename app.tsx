@@ -1,3 +1,5 @@
+import { PairReads } from "./pairing";
+import { Link2 } from "lucide-react";
 import { ResearchNotice } from "./research";
 import release from "./packaging/release.json";
 import { Tour } from "./tour";
@@ -6,6 +8,7 @@ import { qColor, qText, readScores, signalLabel } from "./quality";
 import { Annotation, Builder, Controls, Report } from "./review-tools";
 import ReferenceManager, {
   automatic,
+  referenceAlert,
   choiceName,
   TargetCoverage,
   targetSheet,
@@ -90,7 +93,8 @@ async function api(path, body?, binary = false, signal?) {
     body: body ? (form ? body : JSON.stringify(body)) : undefined,
   });
   if (!res.ok) {
-    const detail = (await res.json().catch(() => ({}))).detail;
+    const { detail, suggestions } = await res.json().catch(() => ({}));
+    if (suggestions) throw Object.assign(new Error(detail), { suggestions });
     throw Error(
       Array.isArray(detail)
         ? detail.map((x) => x.msg).join(" · ")
@@ -677,7 +681,14 @@ function App() {
       return importFiles(form, skipped, invalid, preset);
     const batch = form.getAll("files");
     const archive = batch.some((f) => /\.(rar|zip)$/i.test(f.name));
-    setIncoming({ form, skipped, invalid, count: batch.length, archive });
+    setIncoming({
+      form,
+      skipped,
+      invalid,
+      count: batch.length,
+      archive,
+      names: batch.map((f) => f.name),
+    });
     D("refs");
   }
   async function importFiles(form, skipped, invalid, choice) {
@@ -1025,7 +1036,12 @@ function App() {
       </button>
     );
   }
+  const pairTitle =
+    current?.linked || a?.other
+      ? t("Manage pair", "مدیریت اتصال")
+      : t("Add opposite read", "افزودن خوانش مقابل");
   const modalTitle = {
+    pairing: pairTitle,
     about: t("About SangerVision", "دربارهٔ SangerVision"),
     batch: t("Batch analysis", "تحلیل گروهی"),
     settings: t("Read settings", "تنظیم خوانش"),
@@ -1087,7 +1103,8 @@ function App() {
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault();
-        if (panel !== "refs") ingest(e.dataTransfer.files);
+        if (panel !== "refs" && panel !== "pairing")
+          ingest(e.dataTransfer.files);
       }}
     >
       <input
@@ -1317,6 +1334,11 @@ function App() {
                           {z.dir ? "-" + z.dir : ""}
                         </b>
                         <small>{z.well}</small>
+                        {(z.linked ||
+                          (a?.other &&
+                            (z.id === id || z.id === a.other.id))) && (
+                          <Link2 size={14} aria-label={t("Paired", "متصل")} />
+                        )}
                         <span className="spacer" />
                         <span
                           style={{
@@ -1372,6 +1394,12 @@ function App() {
                   )}
                 </small>
               </div>
+              {project.pairing && a && (a.ref || current?.linked) && (
+                <button className="pairAction" onClick={() => D("pairing")}>
+                  <Link2 size={14} />
+                  {pairTitle}
+                </button>
+              )}
               {a && (
                 <button onClick={() => D("settings")}>
                   {a.mode}
@@ -1525,20 +1553,7 @@ function App() {
                         dir={fa ? "rtl" : "ltr"}
                         onClick={() => D("refs")}
                       >
-                        {a.filenameMismatch
-                          ? t(
-                              "Read label and aligned gene differ. Check the reference.",
-                              "نام ژن فایل و ژن هم‌ترازشده متفاوت‌اند. مرجع را بررسی کنید.",
-                            )
-                          : a.ambiguous?.length
-                            ? t(
-                                "Several possible references. Choose a transcript.",
-                                "چند مرجع محتمل است. رونوشت را انتخاب کنید.",
-                              )
-                            : t(
-                                "No reliable match. Check the reference or read quality.",
-                                "تطابق مطمئن پیدا نشد. مرجع یا کیفیت خوانش را بررسی کنید.",
-                              )}
+                        {referenceAlert(a, t)}
                         <bdi>
                           {a.ambiguous
                             ?.map((k) => {
@@ -2332,6 +2347,7 @@ function App() {
                 ? { ...preset, kind: "single" }
                 : preset,
             matched: incoming ? null : r,
+            recovery: !incoming && a && !r && !a.raw ? a : null,
             t,
             fa,
             api,
@@ -2368,6 +2384,17 @@ function App() {
               <Icon icon={X} title="Close" action={() => D("")} />
             </div>
             <div className="pad">
+              {panel === "pairing" && current && a && (
+                <PairReads
+                  {...{ current, reads, a, api, t }}
+                  done={async () => {
+                    await refresh();
+                    D("");
+                    Percent(0);
+                    await load(id, {}, c?.p);
+                  }}
+                />
+              )}
               {panel === "about" && (
                 <section className="aboutRelease" dir={fa ? "rtl" : "ltr"}>
                   <strong dir="ltr">SangerVision · v{release.version}</strong>
@@ -2538,25 +2565,34 @@ function App() {
                       "برای تغییر مرجع، روی نام مرجع بالای کروماتوگرام بزنید.",
                     )}
                   </small>
-                  <label>
-                    {t("Compare opposite read", "خوانش مقابل")}
-                    <select name="mate" defaultValue={current.mate}>
-                      <option value="">Auto</option>
-                      <option value="none">None</option>
-                      {reads
-                        .filter(
-                          (z) =>
-                            z.id !== id &&
-                            z.batch === current.batch &&
-                            z.group === current.group,
-                        )
-                        .map((z) => (
-                          <option key={z.id} value={z.id}>
-                            {z.filename} · {label(z)}
-                          </option>
-                        ))}
-                    </select>
-                  </label>
+                  {project.pairing && (a?.ref || current.linked) ? (
+                    <button type="button" onClick={() => D("pairing")}>
+                      <Link2 size={14} />
+                      {pairTitle}
+                    </button>
+                  ) : (
+                    !project.pairing && (
+                      <label>
+                        {t("Compare opposite read", "خوانش مقابل")}
+                        <select name="mate" defaultValue={current.mate}>
+                          <option value="">Auto</option>
+                          <option value="none">None</option>
+                          {reads
+                            .filter(
+                              (z) =>
+                                z.id !== id &&
+                                z.batch === current.batch &&
+                                z.group === current.group,
+                            )
+                            .map((z) => (
+                              <option key={z.id} value={z.id}>
+                                {z.filename} · {label(z)}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                    )
+                  )}
                   <button className="primary">
                     {t("Save & realign", "ذخیره و هم‌ترازی مجدد")}
                   </button>

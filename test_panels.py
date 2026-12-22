@@ -255,3 +255,117 @@ def test_single_gene_replaces_panel_without_restricting_the_locus(page, monkeypa
         assert result["ref"]["key"] == HBB and not result["targets"]
         assert any(col["one"] and col["p"] == pos for col in result["cols"])
     assert panel in page.get("/api/project").json()["panels"]
+
+
+def test_reopen_same_file_with_correct_reference(page):
+    k = upload(page, HBB, {"kind": "single", "ref": KRAS})
+    assert not page.post("/api/inspect", json={"id": k}).json().get("ref")
+    assert upload(page, HBB, {"kind": "single", "ref": HBB}) == k
+    result = page.post("/api/inspect", json={"id": k}).json()
+    assert result["ref"]["key"] == HBB
+    assert not result["filenameMismatch"]
+    assert not page.post("/api/summary", json={"id": k}).json()["filenameMismatch"]
+    assert len(page.get("/api/project").json()["reads"]) == 1
+    assert upload(page, HBB, {"kind": "auto"}) == k
+    result = page.post("/api/inspect", json={"id": k}).json()
+    assert result["choice"]["kind"] == "auto"
+    assert result["ref"]["key"] == HBB and result["filenameMismatch"]
+
+
+def test_late_pair(page):
+    from nomenclature import rc
+
+    anchor = upload(page, HBB)
+    ref = refs[HBB]
+    i = ref.code[30]
+    seq = ref.s[i - 70 : i + 80]
+    form = {"anchor": anchor, "ref": HBB}
+
+    def send(s, **fields):
+        return page.post(
+            "/api/pair",
+            data={**form, **fields},
+            files={"trace": ("unrelated-name.scf", scf_bytes(s))},
+        )
+
+    def rows():
+        return page.get("/api/project").json()["reads"]
+
+    def inspect(k):
+        return page.post("/api/inspect", json={"id": k}).json()
+
+    assert send(seq).json()["detail"] == "Same read"
+    assert send(seq[2:]).json()["detail"] == "Same direction"
+    assert send(rc(ref.s[i + 70 : i + 200])).json()["detail"] == "Short overlap"
+    preview = send(rc(seq)).json()
+    assert preview["overlap"] == 150 and not preview["conflicts"]
+    mate = preview["id"]
+    assert len(rows()) == 1
+    assert send(rc(seq), confirm="stale").status_code == 400
+    assert len(rows()) == 1
+    assert send(rc(seq), confirm=mate).is_success
+    a, b = rows()
+    assert a["batch"] != b["batch"]
+    assert inspect(anchor)["other"]["id"] == mate
+    assert inspect(mate)["other"]["id"] == anchor
+    assert send(rc(seq), confirm=mate).status_code == 400
+    assert page.post("/api/unpair", json={"id": mate, "mate": anchor}).is_success
+    assert not inspect(anchor)["other"] and not inspect(mate)["other"]
+    assert page.post(
+        "/api/pair", data={**form, "candidate": mate, "confirm": mate}
+    ).is_success
+    assert len(rows()) == 2 and inspect(anchor)["other"]["id"] == mate
+    key = page.post("/api/snapshots", json={"title": "pair test", "state": {}}).json()[
+        "key"
+    ]
+    page.post("/api/close")
+    assert page.post("/api/restore", json={"key": key}).is_success
+    assert inspect(anchor)["other"]["id"] == mate
+    assert inspect(mate)["other"]["id"] == anchor
+    page.post("/api/forget", json={"key": key})
+
+
+def test_public_symbol_choices(page, monkeypatch):
+    import reference
+
+    monkeypatch.setattr(
+        reference,
+        "table",
+        lambda *_: [
+            "\t".join(
+                ["0", "NM_TEST" + str(i), "chrX"] + ["0"] * 9 + ["FRMPD" + str(i)]
+            )
+            for i in (3, 2, 1, 4)
+        ],
+    )
+    monkeypatch.setattr(
+        reference, "sequence", lambda *_: pytest.fail("Unselected gene")
+    )
+    response = page.post("/api/reference", json={"term": "frmpd", "save": True})
+    assert response.status_code == 409
+    assert [x["gene"] for x in response.json()["suggestions"]] == [
+        "FRMPD1",
+        "FRMPD2",
+        "FRMPD3",
+        "FRMPD4",
+    ]
+    assert (
+        page.post("/api/reference", json={"term": "XYZ"}).json()["detail"]
+        == "No reference found"
+    )
+
+
+def test_windows_reference_fetch(monkeypatch):
+    import reference
+    from types import SimpleNamespace
+
+    def fake(cmd, **kwargs):
+        assert cmd[0] == "curl.exe" and kwargs["creationflags"] == 0x08000000
+        return b"test"
+
+    monkeypatch.setattr(reference, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(
+        reference.subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False
+    )
+    monkeypatch.setattr(reference.subprocess, "check_output", fake)
+    assert reference.fetch("https://example.org") == b"test"

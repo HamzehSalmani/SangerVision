@@ -63,6 +63,8 @@ def locate(read, refs, chosen="", *, build="hg38", feedback=None):
         raise ValueError("Read longer than 4000 bases")
     a = al.align(ref.s[st:end], s)[0]
     if a.score < max(35, len(s) * 0.55):
+        if feedback is not None:
+            feedback["matchIssue"] = "weak"
         return None
     mp = {}
     edits = []

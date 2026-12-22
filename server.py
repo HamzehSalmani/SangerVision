@@ -51,26 +51,25 @@ def reference_bank():
         return refs | private_refs.get(workspace.get(), {})
 
 
-def store(items, choice):
+def insert_reads(items, choice):
     added = 0
-    with lock, db:
-        for d in items:
-            meta = {k: v for k, v in d.items() if k not in ["s", "q", "x", "t"]}
-            meta.update(
-                choice=choice,
-                length=len(d["s"]),
-                trace=bool(d["t"]),
-                control=d["gene"] == "HIDI" or len(d["s"]) < 20,
-            )
-            added += db.execute(
-                "insert or ignore into opened values(?,?,?,?)",
-                (
-                    workspace.get(),
-                    d["id"],
-                    json.dumps(meta),
-                    gzip.compress(json.dumps(d).encode(), compresslevel=1),
-                ),
-            ).rowcount
+    for d in items:
+        meta = {k: v for k, v in d.items() if k not in ["s", "q", "x", "t"]}
+        meta.update(
+            choice=choice,
+            length=len(d["s"]),
+            trace=bool(d["t"]),
+            control=d["gene"] == "HIDI" or len(d["s"]) < 20,
+        )
+        added += db.execute(
+            "insert or ignore into opened values(?,?,?,?)",
+            (
+                workspace.get(),
+                d["id"],
+                json.dumps(meta),
+                gzip.compress(json.dumps(d).encode(), compresslevel=1),
+            ),
+        ).rowcount
     return added
 
 
@@ -239,10 +238,131 @@ def assign_reference(x: dict):
     return {"count": len(set(ids))}
 
 
+def partner(row, rows):
+    if row.get("linked"):
+        return row["linked"]
+    if row.get("mate"):
+        return "" if row["mate"] == "none" else row["mate"]
+    direction = row["dir"]
+    if not direction or direction[-1] not in "FR":
+        return ""
+    opposite = direction[:-1] + ("R" if direction[-1] == "F" else "F")
+    candidates = [
+        z["id"]
+        for z in rows
+        if not z.get("linked")
+        and z.get("mate", "") in ("", row["id"])
+        and all(z[i] == row[i] for i in ("batch", "group", "gene"))
+        and z["dir"] == opposite
+    ]
+    return candidates[0] if len(candidates) == 1 else ""
+
+
+def update_row(row):
+    db.execute(
+        "update opened set meta=? where workspace=? and id=?",
+        (json.dumps(row), workspace.get(), row["id"]),
+    )
+
+
+@app.post("/api/unpair")
+def unpair(x: dict):
+    with lock, db:
+        rows = {z["id"]: z for z in metas()}
+        a = rows.get(x["id"])
+        require(a and partner(a, rows.values()) == x.get("mate"), "Pair changed")
+        b = rows.get(x["mate"])
+        require(b, "Unknown read")
+        for row in [a, b] if partner(b, rows.values()) == a["id"] else [a]:
+            row.pop("linked", None)
+            row["mate"] = "none"
+            update_row(row)
+    return {"ok": True}
+
+
+@app.post("/api/pair")
+def pair_reads(
+    anchor: str = Form(...),
+    ref: str = Form(...),
+    candidate: str = Form(""),
+    trace: UploadFile | None = File(None),
+    confirm: str = Form(""),
+):
+    incoming = None
+    if trace:
+        require(
+            not candidate
+            and Path(trace.filename).suffix.lower() in (".ab1", ".abi", ".scf"),
+            "Invalid trace",
+        )
+        items, errors = reads.import_files(
+            [(trace.filename, trace.file.read())], "Run-" + uuid.uuid4().hex[:6]
+        )
+        require(len(items) == 1 and not errors, "Invalid trace")
+        incoming = items[0]
+        candidate = incoming["id"]
+    require(candidate != anchor, "Same read")
+    with lock:
+        rows = {z["id"]: z for z in metas()}
+        require(anchor in rows and (candidate in rows or incoming), "Unknown read")
+        for key in (anchor, candidate):
+            if key in rows:
+                row = rows[key]
+                require(not row.get("linked"), "Already linked")
+                if key == candidate:
+                    require(
+                        partner(row, rows.values()) in ("", anchor), "Already linked"
+                    )
+        bank = reference_bank()
+        require(ref in bank, "Unknown reference")
+        r = bank[ref]
+        d = load(anchor)
+        other = load(candidate) if candidate in rows else incoming
+        m = mapped(workspace.get(), anchor, ref)[0]
+        om = analysis.locate(other, [r], ref)
+        require(m and om, "No alignment")
+        require(m["rev"] != om["rev"], "Same direction")
+        overlap = len(m["mp"].keys() & om["mp"].keys())
+        require(overlap >= 20, "Short overlap")
+        qc = analysis.inspect(r, d, m, other, om)["qc"]
+        info = dict(
+            id=candidate,
+            filename=other["filename"],
+            overlap=overlap,
+            reverse=bool(m["rev"]),
+            paired=qc["paired"],
+            conflicts=qc["conflicts"],
+            warning=qc["pairWarning"],
+        )
+        if not confirm:
+            return info
+        require(confirm == candidate, "Pair changed")
+        choice = panels.choice({"kind": "single", "ref": ref}, bank, [])
+        with db:
+            if candidate not in rows:
+                insert_reads([incoming], choice)
+                rows = {z["id"]: z for z in metas()}
+            for key, opposite in ((anchor, candidate), (candidate, anchor)):
+                row = rows[key]
+                row["linked"] = opposite
+                row.pop("mate", None)
+                spec = row["choice"]
+                targets = tuple(t["key"] for t in spec.get("targets", []))
+                match = mapped(
+                    workspace.get(), key, spec.get("ref", ""), spec["build"], targets
+                )[0]
+                if not match or match["key"] != ref:
+                    row["choice"] = choice
+                update_row(row)
+        return info
+
+
 @app.get("/api/project")
 def project():
     with lock:
         rows = metas()
+        for row in rows:
+            row["partner"] = partner(row, rows)
         logs = (
             [
                 json.loads(z["record"]) | dict(time=z["stamp"], n=z["n"])
@@ -257,6 +377,7 @@ def project():
             else []
         )
     return dict(
+        pairing=True,
         reads=rows,
         panels=list_panels(),
         refs=[pack(r) for r in reference_bank().values()],
@@ -274,12 +395,21 @@ def close_files():
 
 
 @app.post("/api/import")
-def ingest(files: list[UploadFile] = File(...), choice: str = Form('{"kind":"auto"}')):
-    selection = panels.choice(json.loads(choice), reference_bank(), list_panels())
+def ingest(files: list[UploadFile] = File(...), choice: str = Form("")):
+    selection = panels.choice(
+        json.loads(choice) if choice else {"kind": "auto"},
+        reference_bank(),
+        list_panels(),
+    )
     batch = "Run-" + uuid.uuid4().hex[:6]
     ds, errors = reads.import_files([(f.filename, f.file.read()) for f in files], batch)
     require(ds, "No valid chromatograms")
-    cnt = store(ds, selection)
+    with lock, db:
+        cnt = insert_reads(ds, selection)
+    if cnt < len(ds) and choice:
+        # Reapply an explicitly chosen reference to existing reads without
+        # replacing their saved metadata, pairing or review history.
+        assign_reference({"ids": [d["id"] for d in ds], "choice": selection})
     return dict(
         first=ds[0]["id"],
         added=cnt,
@@ -351,8 +481,10 @@ def inspect_read(x: dict):
     details = dict(
         choice=spec,
         ambiguous=feedback.get("ambiguous", []),
+        matchIssue=feedback.get("matchIssue"),
         filenameMismatch=bool(
             m
+            and spec["kind"] != "single"
             and a["gene"] not in ("UNKNOWN", "HIDI", "", matched)
             and matched != "CUSTOM"
         ),
@@ -373,22 +505,21 @@ def inspect_read(x: dict):
             ],
         )
     r = reference_bank()[m["key"]]
-    mate = x.get("mate", a.get("mate", ""))
-    if not mate and a["dir"] and a["dir"][-1] in "FR":
-        pairs = [
-            z["id"]
-            for z in ms
-            if all(z[i] == a[i] for i in ("batch", "group", "gene"))
-            and z["dir"] == a["dir"][:-1] + ("R" if a["dir"][-1] == "F" else "F")
-        ]
-        if len(pairs) == 1:
-            mate = pairs[0]
+    mate = a.get("linked") or x.get("mate", partner(a, ms))
     om = None
     other = None
     warn = ""
     if mate and mate != "none":
         if not any(
-            z["id"] == mate and z["batch"] == a["batch"] and z["group"] == a["group"]
+            z["id"] == mate
+            and (
+                (a.get("linked") == mate and z.get("linked") == k)
+                or (
+                    not z.get("linked")
+                    and z["batch"] == a["batch"]
+                    and z["group"] == a["group"]
+                )
+            )
             for z in ms
         ):
             warn = "Mate group mismatch"
@@ -519,11 +650,28 @@ def add_ref(x: dict):
                     else "ncbiRefSeqSelect",
                 )
             )
-            hits = [
-                row
-                for row in rows
-                if "_" not in row[2] and term in (row[1], row[12], row[1].split(".")[0])
-            ]
+            hits = []
+            suggestions = set()
+            for row in rows:
+                if "_" in row[2]:
+                    continue
+                if term in (row[1], row[12], row[1].split(".")[0]):
+                    hits.append(row)
+                elif row[12].upper().startswith(term):
+                    suggestions.add((row[12], row[1], row[2]))
+            if not hits:
+                if not suggestions:
+                    raise ValueError("No reference found")
+                return JSONResponse(
+                    {
+                        "detail": "Choose a gene",
+                        "suggestions": [
+                            dict(gene=g, tx=tx, chrom=chrom)
+                            for g, tx, chrom in sorted(suggestions)[:15]
+                        ],
+                    },
+                    status_code=409,
+                )
             if len(hits) != 1:
                 raise ValueError(
                     "No unique match. Specify a versioned RefSeq transcript."

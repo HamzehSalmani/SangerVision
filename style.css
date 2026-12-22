@@ -1412,3 +1412,22 @@ footer .aboutVersion:hover {text-decoration: underline;}
   line-height: 1.7;
 }
 .start .researchNotice strong {display:block; color:var(--ink)}
+
+.pairing .filename {
+  display: block;
+  overflow-wrap: anywhere;
+  margin-top: 4px;
+}
+.pairing select {
+  width: 100%;
+  min-width: 0;
+}
+.pairStats {
+  background: var(--bg);
+  border-radius: 10px;
+  padding: 12px;
+  line-height: 1.9;
+}
+.pairing [role="alert"] {
+  color: var(--warn);
+}

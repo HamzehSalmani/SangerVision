@@ -28,6 +28,64 @@ const matches = (r, q) =>
   );
 const exactMatch = (r, term) =>
   [r.gene, r.tx, r.tx.split(".")[0]].includes(term);
+export function referenceAlert(a, t) {
+  if (a.filenameMismatch)
+    return t(
+      "Read label and aligned gene differ. Check the reference.",
+      "نام ژن فایل و ژن هم‌ترازشده متفاوت‌اند. مرجع را بررسی کنید.",
+    );
+  if (a.ambiguous?.length)
+    return t(
+      "Several possible references. Choose a transcript.",
+      "چند مرجع محتمل است. رونوشت را انتخاب کنید.",
+    );
+  if (a.d?.gene === "HIDI")
+    return t(
+      "HiDi control. No alignment was attempted.",
+      "فایل کنترل HiDi است و هم‌ترازی انجام نمی‌شود.",
+    );
+  if (a.d?.s?.length < 20)
+    return t(
+      "Fewer than 20 bases. Check the original trace.",
+      "خوانش کمتر از ۲۰ باز دارد. فایل اصلی را بررسی کنید.",
+    );
+  const choice = a.choice;
+  if (choice?.kind === "panel")
+    return t(
+      "No match in this panel. Check panel targets.",
+      "در این پنل تطابقی نبود. ژن‌های پنل را بررسی کنید.",
+    );
+  if (choice?.kind === "single")
+    return t(
+      "No alignment to the selected reference. Check the gene, transcript and read quality.",
+      "با مرجع انتخابی هم‌تراز نشد. ژن، رونوشت و کیفیت خوانش را بررسی کنید.",
+    );
+  if (a.matchIssue === "weak")
+    return t(
+      "Weak alignment. Check read quality and select a gene.",
+      "هم‌ترازی ضعیف است. کیفیت خوانش را بررسی و ژن را انتخاب کنید.",
+    );
+  return t(
+    "No reliable match among local references. Choose or download a gene.",
+    "بین مرجع‌های محلی تطابق مطمئنی نبود. انتخاب یا دریافت مرجع ژن",
+  );
+}
+
+function FileContext({ names, t }) {
+  return (
+    <div
+      className="refFiles"
+      aria-label={t("Selected files", "فایل‌های انتخاب‌شده")}
+      role="group"
+    >
+      {names.map((name, i) => (
+        <bdi key={i} dir="ltr">
+          {name}
+        </bdi>
+      ))}
+    </div>
+  );
+}
 const describe = (r) => r.gene + " · " + r.tx;
 export function choiceName(choice, project, t) {
   if (choice?.kind === "single") {
@@ -65,7 +123,83 @@ function Build({ value, change, t, locked = false }) {
   );
 }
 
+function groupGenes(refs) {
+  const groups = new Map();
+  for (const ref of refs) {
+    if (!groups.has(ref.gene)) groups.set(ref.gene, []);
+    groups.get(ref.gene).push(ref);
+  }
+  return [...groups.entries()].sort(([a], [b]) =>
+    a.localeCompare(b, "en", { numeric: true }),
+  );
+}
+
+function LocalGenes({ refs, t, onChoose }) {
+  const [filter, setFilter] = useState("");
+  const [expanded, expand] = useState(false);
+  const groups = groupGenes(refs);
+  const term = filter.trim().toUpperCase();
+  const visible = groups.filter(
+    ([name, items]) =>
+      name.toUpperCase().includes(term) ||
+      items.some((r) => r.tx.toUpperCase().includes(term)),
+  );
+  const compact = !expanded && !term;
+  return (
+    <>
+      {groups.length > 8 && (
+        <label className="refQuery localFilter">
+          <Search size={16} />
+          <input
+            type="search"
+            dir="ltr"
+            aria-label={t("Filter local genes", "جست‌وجوی ژن‌های محلی")}
+            placeholder={t(
+              "Filter local genes or transcripts",
+              "جست‌وجوی ژن یا رونوشت محلی",
+            )}
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+          />
+        </label>
+      )}
+      <div className="refGenes" dir="ltr" key={term}>
+        {(compact ? visible.slice(0, 8) : visible).map(([gene, items]) => (
+          <button
+            type="button"
+            key={gene}
+            onClick={() => onChoose(gene, items)}
+          >
+            {gene}
+          </button>
+        ))}
+        {!visible.length && (
+          <small role="status">
+            {t("No local matches", "در فهرست محلی پیدا نشد")}
+          </small>
+        )}
+      </div>
+      {groups.length > 8 && !term && (
+        <button
+          type="button"
+          className="plain localToggle"
+          aria-expanded={expanded}
+          onClick={() => expand(!expanded)}
+        >
+          {expanded
+            ? t("Show fewer", "نمایش کمتر")
+            : t("Show all genes", "نمایش همهٔ ژن‌ها") +
+              " (" +
+              groups.length +
+              ")"}
+        </button>
+      )}
+    </>
+  );
+}
+
 function RefSearch({
+  initialQuery = "",
   project,
   build,
   setBuild,
@@ -76,9 +210,11 @@ function RefSearch({
   refresh,
   api,
   multiple = false,
+  downloadApply,
   busy,
 }) {
-  const [q, search] = useState(""),
+  const [suggestions, suggest] = useState(null);
+  const [q, search] = useState(initialQuery),
     [dna, setDna] = useState(""),
     [custom, customize] = useState(false);
   const local = project.refs.filter(
@@ -91,21 +227,66 @@ function RefSearch({
     );
   const term = q.trim().toUpperCase();
   const installed = refs.some((r) => exactMatch(r, term));
+  const firstBuild = useRef(build);
+  useEffect(() => {
+    if (build === firstBuild.current) return;
+    firstBuild.current = build;
+    if (!term || multiple) return;
+    const exact = local.filter((r) => r.nc && exactMatch(r, term));
+    if (exact.length === 1) pick(exact[0]);
+  }, [build]);
   const chosen = !multiple && local.find((r) => selected.includes(r.key));
   const add = () =>
     run(async (signal) => {
-      const result = await api(
-        "reference",
-        custom ? { dna, save: false } : { term, build, save: true },
-        false,
-        signal,
-      );
+      suggest(null);
+      let result;
+      try {
+        result = await api(
+          "reference",
+          custom ? { dna, save: false } : { term, build, save: true },
+          false,
+          signal,
+        );
+      } catch (error) {
+        if (!error.suggestions) throw error;
+        suggest({ term, build, items: error.suggestions });
+        return;
+      }
       await refresh();
+      if (!custom && downloadApply) {
+        await downloadApply(result);
+        return;
+      }
       pick(result);
       search("");
       customize(false);
       setDna("");
     }, !custom);
+  function renderRow(r) {
+    const checked = selected.includes(r.key);
+    return (
+      <button
+        key={r.key}
+        type="button"
+        className="refRow"
+        aria-pressed={checked}
+        onClick={() => pick(r)}
+      >
+        <span className="refTick">{checked && <Check size={14} />}</span>
+        <bdi dir="ltr">
+          <b>{r.gene}</b> · {r.tx}
+        </bdi>
+        {r.mane && <small className="mane">MANE</small>}
+        <small>
+          {r.nc
+            ? multiple
+              ? r.exonCount + " " + t("exons", "اگزون")
+              : t("Whole gene", "کل ژن")
+            : "FASTA"}
+        </small>
+      </button>
+    );
+  }
   return (
     <div className="refSearch">
       <div className="refLine">
@@ -119,6 +300,7 @@ function RefSearch({
             placeholder={t("Gene or transcript", "نام ژن یا ترنسکریپت")}
             onChange={(e) => {
               const value = e.target.value;
+              suggest(null);
               search(value);
               if (!multiple) {
                 const exact = local.filter(
@@ -130,7 +312,8 @@ function RefSearch({
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
-                if (refs.length === 1) pick(refs[0]);
+                if (refs.length === 1 && exactMatch(refs[0], term))
+                  pick(refs[0]);
               }
             }}
           />
@@ -167,57 +350,81 @@ function RefSearch({
         </div>
       )}
       <div className="refResults" key={build + q}>
-        {refs.map((r) => {
-          const checked = selected.includes(r.key);
-          return (
-            <button
-              key={r.key}
-              type="button"
-              className="refRow"
-              aria-pressed={checked}
-              onClick={() => pick(r)}
+        {groupGenes(refs).map(([gene, items]) =>
+          items.length === 1 ? (
+            renderRow(items[0])
+          ) : (
+            <details
+              className="localGroup"
+              key={gene}
+              open={
+                term === gene || items.some((r) => selected.includes(r.key))
+              }
             >
-              <span className="refTick">{checked && <Check size={14} />}</span>
-              <bdi dir="ltr">
-                <b>{r.gene}</b> · {r.tx}
-              </bdi>
-              {r.mane && <small className="mane">MANE</small>}
-              <small>
-                {r.nc
-                  ? multiple
-                    ? r.exonCount + " " + t("exons", "اگزون")
-                    : t("Whole gene", "کل ژن")
-                  : "FASTA"}
-              </small>
-            </button>
-          );
-        })}
-        {!refs.length && (
+              <summary>
+                <bdi>{gene}</bdi> · {items.length} {t("transcripts", "رونوشت")}
+              </summary>
+              {items.map(renderRow)}
+            </details>
+          ),
+        )}
+        {!refs.length && !suggestions && (
           <p>
             {t(
               "No local match. Check the build or add a public reference.",
-              "مرجعی پیدا نشد. نسخهٔ ژنوم را بررسی کنید یا مرجع عمومی را بگیرید.",
+              "این مرجع روی دستگاه موجود نیست. برای جست‌وجوی آنلاین، دکمهٔ دریافت را بزنید.",
             )}
           </p>
         )}
       </div>
-      {term && !installed && !custom && (
-        <div className="refFetch">
-          <small>
+      {suggestions?.term === term && suggestions.build === build && !custom ? (
+        <div className="geneChoices">
+          <p role="status">
             {t(
-              "Only public reference data is requested from NCBI and UCSC. Saved on this computer.",
-              "فقط مرجع عمومی از NCBI و UCSC دریافت و روی این دستگاه ذخیره می‌شود.",
+              "Choose the full gene symbol, then download. Up to 15 matches shown.",
+              "نام کامل ژن را انتخاب کنید و سپس «دریافت» را بزنید. حداکثر ۱۵ نتیجه نمایش داده می‌شود.",
             )}
-          </small>
-          <button
-            type="button"
-            disabled={busy || !/^[A-Z0-9_.-]{2,32}$/.test(term)}
-            onClick={add}
-          >
-            <Download size={15} />
-            {t("Download", "دریافت")} <bdi>{term}</bdi>
-          </button>
+          </p>
+          {suggestions.items.map((r) => (
+            <button
+              key={r.tx + r.chrom}
+              type="button"
+              dir="ltr"
+              onClick={() => {
+                suggest(null);
+                search(r.gene);
+                const match = local.find((item) => item.tx === r.tx);
+                if (!multiple) pick(match || null);
+              }}
+            >
+              <strong>{r.gene}</strong> · {r.tx} · {r.chrom}
+            </button>
+          ))}
         </div>
+      ) : (
+        term &&
+        !installed &&
+        !custom && (
+          <div className="refFetch">
+            <small>
+              {t(
+                "Only public reference data is requested from NCBI and UCSC. Saved on this computer.",
+                "فقط مرجع عمومی از NCBI و UCSC دریافت و روی این دستگاه ذخیره می‌شود.",
+              )}
+            </small>
+            <button
+              type="button"
+              disabled={busy || !/^[A-Z0-9_.-]{2,32}$/.test(term)}
+              onClick={add}
+            >
+              <Download size={15} />
+              {downloadApply
+                ? t("Download & apply", "دریافت و اعمال")
+                : t("Download", "دریافت")}{" "}
+              <bdi>{term}</bdi>
+            </button>
+          </div>
+        )
       )}
       {!multiple && (
         <details
@@ -594,6 +801,7 @@ export default function ReferenceManager({
   project,
   current,
   incoming,
+  recovery,
   active,
   preset,
   matched,
@@ -605,15 +813,23 @@ export default function ReferenceManager({
   refresh,
 }) {
   const initial = current?.choice || preset;
+  const names =
+    incoming?.names || (current?.filename ? [current.filename] : []);
+  const repair =
+    recovery &&
+    initial.kind === "auto" &&
+    !recovery.ambiguous?.length &&
+    !current?.control;
   const box = useRef(null),
     body = useRef(null);
-  const [kind, mode] = useState(initial.kind),
+  const [kind, mode] = useState(repair ? "single" : initial.kind),
     [build, setBuild] = useState(initial.build === "hg19" ? "hg19" : "hg38"),
     [single, pick] = useState(
       initial.ref ||
         matched?.key ||
         (initial.targets?.length === 1 ? initial.targets[0].key : undefined),
     ),
+    [localQuery, setLocalQuery] = useState(""),
     [chosen, choose] = useState(initial.id),
     [draft, edit] = useState(null),
     [busy, wait] = useState(false),
@@ -622,10 +838,11 @@ export default function ReferenceManager({
   useEffect(() => {
     const el = box.current;
     el.showModal();
-    if (incoming) el.querySelector('input[type="search"]')?.focus();
+    if (incoming || repair) el.querySelector('input[type="search"]')?.focus();
     return () => el.close();
   }, []);
   useEffect(() => {
+    if (kind !== "single") setLocalQuery("");
     body.current.scrollTop = 0;
     fail("");
   }, [kind, !!draft]);
@@ -661,8 +878,8 @@ export default function ReferenceManager({
       ScanSearch,
       t("Auto detect", "تشخیص خودکار"),
       t(
-        "Compare each read with local references. Unclear matches are flagged for review.",
-        "توالی هر فایل با مرجع‌های محلی مقایسه می‌شود. موارد مبهم برای بررسی مشخص می‌شوند.",
+        "Only installed references are searched. Each read is matched by sequence, independently of the filename.",
+        "توالی هر خوانش فقط با مرجع‌های نصب‌شده مقایسه می‌شود. نام فایل در انتخاب ژن نقشی ندارد.",
       ),
     ],
     [
@@ -706,6 +923,14 @@ export default function ReferenceManager({
         "No unique match. Specify a versioned RefSeq transcript.": t(
           "No unique match. Check the gene or enter a versioned transcript.",
           "نتیجهٔ یکتا پیدا نشد. نام ژن را بررسی کنید یا شناسهٔ رونوشت را همراه با نسخه وارد کنید.",
+        ),
+        "No reference found": t(
+          "No public match in this build. Check the gene symbol or RefSeq ID.",
+          "در این نسخهٔ ژنوم نتیجه‌ای پیدا نشد. نماد ژن یا شناسهٔ RefSeq را بررسی کنید.",
+        ),
+        "Reference timeout": t(
+          "Download timed out. Check your connection and retry.",
+          "زمان دریافت مرجع تمام شد. اتصال اینترنت را بررسی و دوباره تلاش کنید.",
         ),
         "Reference service unavailable": t(
           "Cannot download. Retry or select a local reference.",
@@ -828,6 +1053,7 @@ export default function ReferenceManager({
           <Editor {...props} draft={draft} edit={edit} />
         ) : (
           <>
+            {!!names.length && <FileContext names={names} t={t} />}
             <div className="refTabs">
               {options.map(([k, Icon, name]) => (
                 <button
@@ -842,11 +1068,21 @@ export default function ReferenceManager({
               ))}
             </div>
             <p className="refHelp">
-              {incoming && kind === "single"
-                ? t(
-                    "Which gene was sequenced? For different genes, choose Auto detect.",
-                    "این فایل‌ها مربوط به کدام ژن هستند؟ برای چند ژن مختلف، «تشخیص خودکار» را انتخاب کنید.",
-                  )
+              {kind === "single" && (incoming || repair)
+                ? repair
+                  ? t(
+                      "No reliable local alignment. Enter a gene or RefSeq ID to select or download a reference.",
+                      "تطابق محلی مطمئن نبود. نام ژن یا شناسهٔ RefSeq را برای انتخاب یا دریافت مرجع وارد کنید.",
+                    )
+                  : names.length === 1 && !incoming.archive
+                    ? t(
+                        "Enter a gene or RefSeq ID. If unknown, use Auto detect to compare the sequence with local references.",
+                        "نام ژن یا شناسهٔ RefSeq را وارد کنید. اگر ژن را نمی‌دانید، «تشخیص خودکار» توالی را با مرجع‌های محلی مقایسه می‌کند.",
+                      )
+                    : t(
+                        "One reference applies to all files. For mixed genes use Auto detect or a panel.",
+                        "این مرجع برای همهٔ فایل‌ها اعمال می‌شود. برای چند ژن از تشخیص خودکار یا پنل استفاده کنید.",
+                      )
                 : options.find((x) => x[0] === kind)[3]}
             </p>
             {kind === "auto" && (
@@ -854,7 +1090,8 @@ export default function ReferenceManager({
                 <div className="refLine">
                   <HardDrive size={17} />
                   <strong className="refGrow">
-                    {refs.length} {t("local references", "مرجع محلی")}
+                    {new Set(refs.map((r) => r.gene)).size}{" "}
+                    {t("local genes", "ژن محلی")}
                   </strong>
                   <Build
                     value={build}
@@ -873,25 +1110,18 @@ export default function ReferenceManager({
                     )}
                   </p>
                 )}
-                <div className="refGenes" dir="ltr">
-                  {[...new Set(refs.map((r) => r.gene))].sort().map((g) => (
-                    <button
-                      key={g}
-                      onClick={() => {
-                        const candidates = refs.filter((r) => r.gene === g);
-                        pick(
-                          (candidates.length === 1
-                            ? candidates[0]
-                            : candidates.find((r) => r.mane)
-                          )?.key,
-                        );
-                        mode("single");
-                      }}
-                    >
-                      {g}
-                    </button>
-                  ))}
-                </div>
+                {!!refs.length && (
+                  <LocalGenes
+                    key={build}
+                    refs={refs}
+                    t={t}
+                    onChoose={(gene, items) => {
+                      setLocalQuery(gene);
+                      pick(items.length === 1 ? items[0].key : undefined);
+                      mode("single");
+                    }}
+                  />
+                )}
                 <button className="plain" onClick={() => mode("single")}>
                   <Search size={15} />
                   {t("Find or add a gene", "جست‌وجو یا افزودن ژن")}
@@ -902,6 +1132,16 @@ export default function ReferenceManager({
               <>
                 <RefSearch
                   {...props}
+                  initialQuery={localQuery}
+                  downloadApply={
+                    incoming || repair
+                      ? (r) =>
+                          apply(
+                            { kind: "single", ref: r.key, build: r.build },
+                            ids,
+                          )
+                      : null
+                  }
                   setBuild={(b) => {
                     setBuild(b);
                     pick(null);

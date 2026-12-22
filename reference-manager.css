@@ -410,3 +410,60 @@
 .refDialog .refFoot button {
   max-width: 100%;
 }
+.refFiles {
+  padding: 9px 12px;
+  margin-bottom: 12px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--teal) 6%, var(--card));
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.6;
+  max-height: 18dvh;
+  overflow: auto;
+}
+.refFiles bdi {
+  display: block;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  text-align: left;
+}
+.refFiles bdi + bdi {
+  border-top: 1px solid var(--line);
+  margin-top: 4px;
+  padding-top: 4px;
+}
+
+.geneChoices {
+  display: grid;
+  gap: 5px;
+}
+.geneChoices button {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+
+.refGenes {
+  max-height: min(24dvh, 156px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px 2px;
+  margin: 8px 0;
+}
+.refDialog .localFilter {
+  margin-top: 12px;
+}
+.localFilter input {
+  min-width: 0;
+  width: 100%;
+}
+.localGroup summary {
+  cursor: pointer;
+  padding: 10px 12px;
+  background: var(--soft);
+  border-bottom: 1px solid var(--line);
+}
+.geneChoices {
+  max-height: min(28dvh, 210px);
+  overflow-y: auto;
+}

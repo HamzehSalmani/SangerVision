@@ -11,22 +11,38 @@ import re
 import subprocess
 from pathlib import Path
 
+import httpx
+
 ROOT = Path(os.environ.get("VISION_REFS", Path(__file__).resolve().parent / "refs"))
 
 
 def fetch(url):
-    return subprocess.check_output(
-        [
-            "curl.exe" if os.name == "nt" else "curl",
-            "-q",
-            "-fsS",
-            "--retry",
-            "2",
-            "--max-time",
-            "150",
-            url,
-        ]
-    )
+    # Use the system trust store. A GUI launch on Windows must not open a console.
+    optional = "ftp.ncbi.nlm.nih.gov" in url
+    timeout = 10 if optional else 60
+    try:
+        return subprocess.check_output(
+            [
+                "curl.exe" if os.name == "nt" else "curl",
+                "-q",
+                "-fsS",
+                "--connect-timeout",
+                "10",
+                "--max-time",
+                str(timeout),
+                url,
+            ],
+            stderr=subprocess.PIPE,
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+        )
+    except FileNotFoundError:
+        response = httpx.get(url, timeout=timeout)
+        response.raise_for_status()
+        return response.content
+    except subprocess.CalledProcessError as exc:
+        if exc.returncode == 28:
+            raise ValueError("Reference timeout") from exc
+        raise
 
 
 def table(build, track):

@@ -36,12 +36,12 @@ SangerVision is an open-source app for reviewing Sanger chromatograms. Select a 
 
 ## Download and install
 
-[Release notes for v0.2.5](https://github.com/HamzehSalmani/SangerVision/releases/tag/v0.2.5)
+[Release notes for v0.2.6](https://github.com/HamzehSalmani/SangerVision/releases/tag/v0.2.6)
 
 | Platform | Download | Installation |
 | --- | --- | --- |
-| macOS · Apple Silicon | [macOS ZIP](https://github.com/HamzehSalmani/SangerVision/releases/download/v0.2.5/SangerVision-macOS-arm64.zip) | Extract the ZIP, move `SangerVision.app` to Applications and open it. |
-| Windows · x64 | [Download Setup.exe](https://github.com/HamzehSalmani/SangerVision/releases/download/v0.2.5/SangerVision-Setup-x64.exe) | Run the setup wizard once. Choose whether to create a desktop shortcut, then select **Install**. |
+| macOS · Apple Silicon | [macOS ZIP](https://github.com/HamzehSalmani/SangerVision/releases/download/v0.2.6/SangerVision-macOS-arm64.zip) | Extract the ZIP, move `SangerVision.app` to Applications and open it. |
+| Windows · x64 | [Download Setup.exe](https://github.com/HamzehSalmani/SangerVision/releases/download/v0.2.6/SangerVision-Setup-x64.exe) | Run the setup wizard once. Choose whether to create a desktop shortcut, then select **Install**. |
 
 The desktop app opens in your browser at [127.0.0.1:8742](http://127.0.0.1:8742). The macOS build requires Apple Silicon and macOS 26 or later. It was tested with a synthetic trace. It is ad hoc signed and has no Apple notarization.
 
@@ -51,12 +51,16 @@ The offline installer includes the runtime and local references. It installs for
 
 Launch SangerVision from the Start menu or the optional desktop shortcut. To uninstall, open **Settings → Apps → Installed apps** and select SangerVision. Local projects and reference data remain in `%LOCALAPPDATA%\SangerVision`.
 
-The installer is unsigned. Windows may display an unknown publisher warning. Verify the [release](https://github.com/HamzehSalmani/SangerVision/releases/tag/v0.2.5) and its SHA-256 digest before installation. The [ZIP package](https://github.com/HamzehSalmani/SangerVision/releases/download/v0.2.5/SangerVision-Windows-x64.zip) remains available.
+The installer is unsigned. Windows may display an unknown publisher warning. Verify the [release](https://github.com/HamzehSalmani/SangerVision/releases/tag/v0.2.6) and its SHA-256 digest before installation. The [ZIP package](https://github.com/HamzehSalmani/SangerVision/releases/download/v0.2.6/SangerVision-Windows-x64.zip) remains available.
 
 ## Review your first trace
 
 1. **Open your files.** Choose AB1, ABI or SCF v3 files, or a ZIP or RAR archive containing them. You can load both directions together. Check that paired filenames and read directions match your sample records.
-2. **Choose a reference.** Enter a gene symbol such as `HBB` or a RefSeq accession such as `NM_000518.5`. Select a local reference or download a missing one. For mixed batches, use **Auto detect** to search installed references or choose a custom panel.
+2. **Choose a reference.** Check the full filenames above the gene field. Type a gene such as `HBB` or an accession such as `NM_000518.5`. If it is missing, **Download & apply** retrieves the reference and aligns the selected files. For mixed genes, use **Auto detect** or a panel. Auto detect searches installed references by sequence. Gene labels in filenames never select a reference. Only Auto detect and panel mode warn about conflicting labels. If there is no reliable match, click the warning to enter a gene without reopening the file.
+   For partial symbols such as `FRMPD`, click **Download** to see matching symbols and transcripts. Select the intended gene before downloading.
+
+   To add a reverse trace later, select the aligned forward read and click **Add opposite read**. Choose a file or an open read. Check both filenames, orientation and overlap against the sample records before confirming. **Manage pair** lets you unlink without closing either read. Save the project to retain the pair.
+
 3. **Find a position.** Click a peak, drag across several bases, or enter a read number or HGVS expression in the search box. A read number counts from the start of the file. A position such as `c.20` depends on the selected transcript.
 4. **Inspect the evidence.** Compare the reference and sample rows, check the opposite read when available, and review quality and coverage. To explore a substitution, deletion or insertion, choose the edit type in **Inspector** and check the HGVS preview.
 5. **Save your review.** Use **Projects** to save your work before reloading the page. Use **Export** for reports and trace images. Manual base edits affect the display and edited FASTA only. They do not change automated analysis or VCF output.
