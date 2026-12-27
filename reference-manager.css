@@ -467,3 +467,23 @@
   max-height: min(28dvh, 210px);
   overflow-y: auto;
 }
+.refFoot .refTransfer [role="status"],
+.savedGene {
+  color: var(--teal);
+  font-weight: 600;
+}
+.refTransfer [role="status"] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.refTransfer [role="status"] bdi:last-child {
+  margin-inline-start: auto;
+}
+.refTransfer progress {
+  width: 100%;
+  height: 9px;
+  display: block;
+  margin: 0 0 12px;
+  accent-color: var(--teal);
+}

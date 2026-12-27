@@ -16,40 +16,65 @@ import httpx
 ROOT = Path(os.environ.get("VISION_REFS", Path(__file__).resolve().parent / "refs"))
 
 
-def fetch(url):
-    # Use the system trust store. A GUI launch on Windows must not open a console.
-    optional = "ftp.ncbi.nlm.nih.gov" in url
-    timeout = 10 if optional else 60
-    try:
-        return subprocess.check_output(
-            [
-                "curl.exe" if os.name == "nt" else "curl",
-                "-q",
-                "-fsS",
-                "--connect-timeout",
-                "10",
-                "--max-time",
-                str(timeout),
-                url,
-            ],
-            stderr=subprocess.PIPE,
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-        )
-    except FileNotFoundError:
-        response = httpx.get(url, timeout=timeout)
-        response.raise_for_status()
-        return response.content
-    except subprocess.CalledProcessError as exc:
-        if exc.returncode == 28:
-            raise ValueError("Reference timeout") from exc
-        raise
+import tempfile
+import threading
+import time
+from functools import lru_cache
+from contextvars import ContextVar
 
+progress = ContextVar("progress",default=lambda *args:None)
+INDEX = Path(__file__).parent / "index"
+INDEX.mkdir(exist_ok=True)
+index_lock = threading.Lock()
+
+def fetch(url):
+    stage = "index" if "goldenPath/" in url else "sequence"
+    progress.get()(stage,0,None)
+    cmd = ["curl.exe" if os.name=="nt" else "curl","-q","-fsS","--connect-timeout","10",
+           "--speed-limit","100","--speed-time","20","--max-time","240","--retry","1","--retry-delay","1"]
+    with tempfile.TemporaryDirectory() as tmp:
+        target=Path(tmp)/"data"
+        headers=Path(tmp)/"headers"
+        try:
+            proc=subprocess.Popen([*cmd,"-D",str(headers),"-o",str(target),url],
+                stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW if os.name=="nt" else 0)
+        except FileNotFoundError:
+            with httpx.stream("GET",url,timeout=30) as res:
+                res.raise_for_status()
+                data=bytearray()
+                for chunk in res.iter_bytes():
+                    data.extend(chunk)
+                    progress.get()(stage,len(data),None)
+                return bytes(data)
+        while proc.poll() is None:
+            lengths=re.findall(rb"(?im)^content-length:\s*(\d+)",headers.read_bytes()) if headers.exists() else []
+            progress.get()(stage,target.stat().st_size if target.exists() else 0,int(lengths[-1]) if lengths else None)
+            try: proc.wait(timeout=.18)
+            except subprocess.TimeoutExpired: pass
+        if proc.returncode==28: raise ValueError("Reference timeout")
+        if proc.returncode: raise ValueError("Reference service unavailable")
+        return target.read_bytes()
+
+def atomic(path,data):
+    with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as f:
+        f.write(data)
+    Path(f.name).replace(path)
+
+@lru_cache(maxsize=3)
+def read_table(path,stamp):
+    return gzip.decompress(path.read_bytes()).decode().splitlines()
 
 def table(build, track):
-    url = f"https://hgdownload.soe.ucsc.edu/goldenPath/{build}/database/{track}.txt.gz"
-    return gzip.decompress(fetch(url)).decode().splitlines()
+    path=INDEX/f"{build}-{track}.gz"
+    with index_lock:
+        if not path.exists() or time.time()-path.stat().st_mtime>7*86400:
+            data=fetch(f"https://hgdownload.soe.ucsc.edu/goldenPath/{build}/database/{track}.txt.gz")
+            if gzip.decompress(data)[:500].count(b"\t")<12:raise ValueError("Reference mismatch")
+            atomic(path,data)
+        return read_table(path,path.stat().st_mtime_ns)
 
 
+@lru_cache(maxsize=1)
 def mane():
     url = "https://ftp.ncbi.nlm.nih.gov/refseq/MANE/MANE_human/current/MANE.GRCh38.v1.5.summary.txt.gz"
     return {
@@ -95,7 +120,7 @@ def save(ref):
     name = ref["build"] + "_" + ref["tx"]
     if not re.fullmatch(r"[a-zA-Z0-9._-]+", name):
         raise ValueError("Invalid accession")
-    (ROOT / (name + ".json.gz")).write_bytes(gzip.compress(json.dumps(ref).encode()))
+    atomic(ROOT / (name + ".json.gz"),gzip.compress(json.dumps(ref).encode()))
 
 
 def panel():

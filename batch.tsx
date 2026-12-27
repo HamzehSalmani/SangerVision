@@ -97,8 +97,8 @@ export default function Batch({ reads, t, api, load, save, close }) {
     <section>
       <h4>
         {t(
-          "Batch analysis · filtered reads",
-          "تحلیل گروهی · خوانش‌های فیلترشده",
+          "Batch analysis · all open reads",
+          "تحلیل گروهی · همهٔ خوانش‌های باز",
         )}
       </h4>
       <button

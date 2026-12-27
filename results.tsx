@@ -1,246 +1,219 @@
-import { qColor } from "./quality";
-import React, { useEffect, useRef, useState } from "react";
-import {
-  ListFilter,
-  Activity,
-  Layers,
-  History,
-  Maximize2,
-  Minimize2,
-  ChevronDown,
-  ChevronUp,
-} from "lucide-react";
-import { statusText } from "./selection";
+import React, { useEffect, useMemo, useRef } from "react";
+import { ListFilter, X } from "lucide-react";
+import { regionLabel } from "./coordinates";
+import { qColor, signalLabel } from "./quality";
+import { statusText, variantCategory, variantStatuses } from "./selection";
+import { shortZygosityText } from "./zygosity";
 
-const savedHeight = "resultsHeight";
-const minHeight = 150;
-const maxHeight = (el) =>
-  Math.max(minHeight, el.parentElement.clientHeight - 180);
-
-function Divider({ pane, t, setHeight }) {
-  const drag = useRef(null);
-  const handle = useRef(null);
-  const title = t(
-    "Drag to resize results. Double-click to reset.",
-    "برای تغییر ارتفاع بکشید. برای بازنشانی دوبار کلیک کنید.",
+function variantRegions(variant, cols, positions, t) {
+  const hgvs = (variant.c || variant.flankAlias || variant.g)?.split(":").pop();
+  const interval = hgvs?.match(
+    /^([cng])\.([-*]?\d+(?:[+-]\d+)?)(?:_([-*]?\d+(?:[+-]\d+)?))?/,
   );
-  useEffect(() => {
-    const el = pane.current,
-      grip = handle.current;
-    const observer = new ResizeObserver(() => {
-      if (!el.isConnected || !grip.isConnected) return;
-      const value = el.offsetHeight;
-      grip.setAttribute("aria-valuenow", String(value));
-      grip.setAttribute(
-        "aria-valuemax",
-        String(Math.max(value, maxHeight(el))),
-      );
-    });
-    observer.observe(el);
-    observer.observe(el.parentElement);
-    return () => observer.disconnect();
-  }, []);
-  function size(value, save = false) {
-    const next = Math.round(
-      Math.max(minHeight, Math.min(maxHeight(pane.current), value)),
-    );
-    setHeight(next);
-    if (save) localStorage.setItem(savedHeight, String(next));
+  let start, stop;
+  if (interval) {
+    const [, prefix, first, last = first] = interval;
+    const coordinates =
+      prefix === "g" ? positions.genomic : positions.transcript;
+    const a = coordinates.get(first);
+    const b = coordinates.get(last);
+    if (a == null || b == null) return [];
+    start = Math.min(a, b);
+    stop = Math.max(a, b) + 1;
+  } else {
+    const offset = cols[0]?.p ?? 0;
+    const insertion = variant.r === variant.p;
+    start = Math.max(0, variant.p - offset - (insertion ? 1 : 0));
+    stop = Math.max(variant.p + 1, variant.r ?? 0) - offset;
   }
-  function reset() {
-    localStorage.removeItem(savedHeight);
-    setHeight(0);
-  }
-  return (
-    <div
-      className="divider"
-      role="separator"
-      ref={handle}
-      aria-label={title}
-      title={title}
-      tabIndex={0}
-      aria-controls="results"
-      aria-orientation="horizontal"
-      aria-valuemin={minHeight}
-      onKeyDown={(e) => {
-        if (!["ArrowUp", "ArrowDown", "Home", "End", "Enter"].includes(e.key))
-          return;
-        e.preventDefault();
-        if (e.key === "Enter") return reset();
-        const delta = e.key === "ArrowUp" ? 32 : -32;
-        size(
-          e.key === "Home"
-            ? minHeight
-            : e.key === "End"
-              ? maxHeight(pane.current)
-              : pane.current.offsetHeight + delta,
-          true,
-        );
-      }}
-      onDoubleClick={reset}
-      onPointerDown={(e) => {
-        if (e.button !== 0 || !e.isPrimary) return;
-        drag.current = { y: e.clientY, height: pane.current.offsetHeight };
-        e.currentTarget.setPointerCapture(e.pointerId);
-      }}
-      onPointerMove={(e) => {
-        if (drag.current && e.currentTarget.hasPointerCapture(e.pointerId))
-          size(drag.current.height + drag.current.y - e.clientY);
-      }}
-      onPointerUp={(e) => {
-        if (drag.current && Math.abs(e.clientY - drag.current.y) > 1)
-          size(drag.current.height + drag.current.y - e.clientY, true);
-        drag.current = null;
-      }}
-      onLostPointerCapture={() => {
-        drag.current = null;
-      }}
-    >
-      <span />
-    </div>
-  );
+  return [
+    ...new Set(cols.slice(start, stop).map((col) => regionLabel(col, t))),
+  ].filter(Boolean);
 }
 
-export function Results({
+export function SuggestedVariants({
   t,
   fa,
-  tab,
-  choose,
-  mode,
-  setMode,
-  count,
-  filtered,
-  reviewCount,
+  cols,
+  items,
+  total,
+  current,
+  reference,
+  prior,
   status,
   setStatus,
-  children,
+  onClose,
+  onSelect,
 }) {
-  const pane = useRef(null);
-  const [height, setHeight] = useState(
-    () => Number(localStorage.getItem(savedHeight)) || 0,
-  );
-  const expanded = mode === "expanded",
-    collapsed = mode === "collapsed";
-  const tabs = [
-    [
-      "Variants",
-      t("Findings", "پیشنهادها"),
-      ListFilter,
-      status === "All" ? count : filtered + "/" + count,
-    ],
-    ["QC", t("Quality", "کیفیت"), Activity, null],
-    ["Coverage", t("Coverage", "پوشش"), Layers, null],
-    ["History", t("Reviews", "بررسی‌ها"), History, reviewCount || null],
-  ];
-  const expandTitle = expanded
-    ? t("Return to chart", "بازگشت به نمودار")
-    : t("Expand results", "بزرگ‌کردن نتایج");
-  const foldTitle = collapsed
-    ? t("Show results", "نمایش نتایج")
-    : t("Collapse results", "جمع‌کردن نتایج");
-  function moveTab(e) {
-    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const buttons = Array.from(e.currentTarget.querySelectorAll("button"));
-    const direction = (e.key === "ArrowRight" ? 1 : -1) * (fa ? -1 : 1);
-    const next =
-      e.key === "Home"
-        ? 0
-        : e.key === "End"
-          ? buttons.length - 1
-          : (buttons.indexOf(e.target) + direction + buttons.length) %
-            buttons.length;
-    buttons[next].focus();
-    buttons[next].click();
-  }
+  const list = useRef<HTMLDivElement>(null);
+  const positions = useMemo(() => {
+    const transcript = new Map();
+    const genomic = new Map();
+    cols.forEach((col, index) => {
+      if (col.c || col.flank) transcript.set(col.c || col.flank, index);
+      if (col.g != null) genomic.set(String(col.g), index);
+    });
+    return { transcript, genomic };
+  }, [cols]);
+  useEffect(() => {
+    const scroll = list.current;
+    const row = scroll?.querySelector('[aria-current="true"]');
+    if (!row || !scroll.clientHeight) return;
+    const bounds = scroll.getBoundingClientRect();
+    const target = row.getBoundingClientRect();
+    if (target.top < bounds.top) scroll.scrollTop += target.top - bounds.top;
+    else if (target.bottom > bounds.bottom)
+      scroll.scrollTop += target.bottom - bounds.bottom;
+  }, [current, total, status]);
+  const title = t("Suggested variants", "واریانت‌های پیشنهادی");
   return (
-    <>
-      {mode === "split" && <Divider pane={pane} t={t} setHeight={setHeight} />}
-      <section
-        className={"sheet findings " + mode + (height ? " customHeight" : "")}
-        id="results"
-        ref={pane}
-        style={{ "--results-height": height + "px" }}
-        aria-label={t("Results", "نتایج")}
-      >
-        <div className="resultBar" dir={fa ? "rtl" : "ltr"}>
-          <div
-            className="resultTabs"
-            role="tablist"
-            aria-label={t("Results", "نتایج")}
-            onKeyDown={moveTab}
-          >
-            {tabs.map(([key, text, Icon, n]) => (
-              <button
-                key={key}
-                role="tab"
-                id={"tab-" + key}
-                aria-selected={tab === key}
-                aria-controls="results-content"
-                tabIndex={tab === key ? 0 : -1}
-                onClick={() => choose(key)}
-              >
-                <Icon size={15} aria-hidden="true" />
-                {text}
-                {n != null && <bdi dir="ltr">{n}</bdi>}
-              </button>
-            ))}
-          </div>
-          {tab === "Variants" && !collapsed && (
-            <select
-              aria-label="Status"
-              title={t("Filter by suggested status", "فیلتر وضعیت پیشنهادی")}
-              value={status}
-              onChange={(e) => setStatus(e.target.value)}
-            >
-              {[
-                "All",
-                "Candidate",
-                "Review",
-                "No call",
-                "Strong",
-                "Check",
-                "Artifact",
-                "Unusable",
-              ].map((v) => (
-                <option key={v} value={v}>
-                  {statusText(v, fa)}
-                </option>
-              ))}
-            </select>
-          )}
-          <div className="resultButtons">
-            <button
-              className="icon"
-              title={expandTitle}
-              aria-label={expandTitle}
-              onClick={() => setMode(expanded ? "split" : "expanded")}
-            >
-              {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-            </button>
-            <button
-              className="icon"
-              title={foldTitle}
-              aria-label={foldTitle}
-              aria-expanded={!collapsed}
-              aria-controls="results-content"
-              onClick={() => setMode(collapsed ? "split" : "collapsed")}
-            >
-              {collapsed ? <ChevronUp size={19} /> : <ChevronDown size={19} />}
-            </button>
-          </div>
-        </div>
-        <div
-          id="results-content"
-          role="tabpanel"
-          aria-labelledby={"tab-" + tab}
-          hidden={collapsed}
+    <section
+      className="suggestedVariants"
+      dir={fa ? "rtl" : "ltr"}
+      aria-label={title}
+    >
+      <div className="variantsHeading">
+        <h3>
+          <ListFilter size={16} aria-hidden="true" />
+          {title}
+          <bdi className="count" dir="ltr">
+            {status === "All" ? total : items.length + "/" + total}
+          </bdi>
+        </h3>
+        <button
+          className="icon"
+          title={t("Close variants", "بستن واریانت‌ها")}
+          aria-label={t("Close variants", "بستن واریانت‌ها")}
+          onClick={onClose}
         >
-          {children}
-        </div>
-      </section>
-    </>
+          <X size={16} aria-hidden="true" />
+        </button>
+      </div>
+      {total > 0 && (
+        <select
+          aria-label={t(
+            "Filter variants by status",
+            "فیلتر واریانت‌ها بر اساس وضعیت",
+          )}
+          value={status}
+          onChange={(event) => setStatus(event.target.value)}
+        >
+          {Object.entries(variantStatuses).map(([name, labels]) => (
+            <option key={name} value={name}>
+              {t(...labels)}
+            </option>
+          ))}
+        </select>
+      )}
+      <div className="variantList" ref={list}>
+        {items.map((variant, index) => {
+          const {
+            p,
+            r,
+            c,
+            g,
+            flankAlias,
+            protein,
+            zygosity,
+            reason,
+            mixedDeletion,
+            mixedIndel,
+            overlapMixed,
+          } = variant;
+          const category = variantCategory(variant);
+          const genotype = shortZygosityText(zygosity, fa);
+          const regions = variantRegions(variant, cols, positions, t);
+          const fullRegion = regions.join(" / ");
+          const review = prior(variant)?.state;
+          const position = cols[p - cols[0].p]?.one?.i;
+          const genomic = g?.split(":").pop();
+          const signal = mixedDeletion
+            ? t(reason, "حذف احتمالی " + (r - p) + " بازی")
+            : mixedIndel
+              ? t(
+                  reason,
+                  r === p ? "درج مختلط احتمالی" : "حذف و درج مختلط احتمالی",
+                )
+              : (overlapMixed ? t("Mixed region · ", "ناحیهٔ مختلط · ") : "") +
+                signalLabel(reason, fa);
+          const details = [
+            fullRegion,
+            signal,
+            review &&
+              t("Saved review", "بازبینی ثبت‌شده") +
+                " · " +
+                statusText(review, fa),
+          ]
+            .filter(Boolean)
+            .join("\n");
+          return (
+            <button
+              key={index}
+              className="variantRow"
+              aria-current={variant === current || undefined}
+              title={details || undefined}
+              onClick={() => onSelect(variant)}
+            >
+              <span className="variantHeadline">
+                <bdi dir="ltr">
+                  {c?.split(":").pop() || flankAlias || genomic || "—"}
+                </bdi>
+                {position != null && (
+                  <small title={t("Read base number", "شمارهٔ باز در خوانش")}>
+                    <bdi dir="ltr">{position + 1}</bdi>
+                  </small>
+                )}
+              </span>
+              {flankAlias && genomic && (
+                <small>
+                  <bdi dir="ltr">{genomic}</bdi>
+                </small>
+              )}
+              <span className="variantState">
+                <span
+                  className={
+                    "pill " + (category === "No call" ? "Uncertain" : category)
+                  }
+                >
+                  {t(...variantStatuses[category])}
+                </span>
+                {protein && (
+                  <small>
+                    <bdi dir="ltr">{protein}</bdi>
+                  </small>
+                )}
+              </span>
+              <small className="variantRegion">
+                {regions.length > 2 ? (
+                  <>
+                    {regions.slice(0, 2).join(" / ")}{" "}
+                    <bdi dir="ltr">+{regions.length - 2}</bdi>
+                  </>
+                ) : (
+                  fullRegion || t("Region unknown", "ناحیه نامشخص")
+                )}
+              </small>
+              {genotype && <small className="variantGenotype">{genotype}</small>}
+            </button>
+          );
+        })}
+        {!items.length && (
+          <p>
+            {!reference
+              ? t("Choose a matching reference.", "مرجع مناسب انتخاب کن.")
+              : total
+                ? t(
+                    "No variants match this filter.",
+                    "واریانتی با این فیلتر پیدا نشد.",
+                  )
+                : t(
+                    "No variants suggested in this read.",
+                    "واریانتی برای این خوانش پیشنهاد نشده است.",
+                  )}
+          </p>
+        )}
+      </div>
+    </section>
   );
 }
 

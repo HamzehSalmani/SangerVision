@@ -66,12 +66,13 @@ const { chromium } = require("playwright");
     await q(".peakDetails summary").click();
     assert.equal(await q(".peakDetails .meter").count(), 8);
     await q(".peakDetails summary").click();
-    await q("#tab-QC").click();
+    await q(".prefsOpen").click();
+    await q(".pilotPrefs").getByRole("button", { name: "کیفیت خوانش" }).click();
     assert.deepEqual(
       (await q(".resultMetrics dd").allTextContents()).slice(-2),
       ["151", "1"],
     );
-    await q("#tab-Variants").click();
+    await q('.modal [title="Close"]').click();
     const offset = Number(await q(".trace").getAttribute("data-start"));
     // Track height is responsive. Verify both physical order and content.
     let previousY = -1;
@@ -118,7 +119,7 @@ const { chromium } = require("playwright");
     };
     await page.locator('[title="تغییر تم"]').click();
     for (const width of [1440, 1024, 768, 320]) {
-      if (width === 768) await q('.tools [title="خوانش‌ها"]').click();
+      if (width === 768) await q('.tools [title="واریانت‌های پیشنهادی"]').click();
       await page.setViewportSize({ width, height: 940 });
       if (width === 320) await page.keyboard.press("Escape");
       await page.evaluate(
@@ -133,7 +134,6 @@ const { chromium } = require("playwright");
       });
     }
     await page.setViewportSize({ width: 1440, height: 940 });
-    await q('.tools [title="خوانش‌ها"]').click();
     await q(".read").filter({ hasText: "demo-KRAS-2R" }).click();
     await q("#diagram [data-row=two][data-difference]").waitFor();
     assert.deepEqual(await differences(), ["G", "A"]);
@@ -141,7 +141,7 @@ const { chromium } = require("playwright");
       await q("#diagram [data-row=one][data-difference]").count(),
       0,
     );
-    await q('[title="خوانش کامل در جهت اصلی"]').click();
+    await page.getByRole("button", { name: "خوانش اصلی", exact: true }).click();
     await q("#diagram").waitFor();
     await q("[data-label=REF]").waitFor({ state: "detached" });
     assert.deepEqual(await labels(), ["Sample"]);
@@ -155,7 +155,7 @@ const { chromium } = require("playwright");
       "Sample, Mate, raw reverse, click protection, narrow screens, dark theme and REF highlights OK",
     );
     await page.reload();
-    await q(".dropArea").waitFor();
+    await q(".navOpen").waitFor();
     const hbb = JSON.parse(
       z.gunzipSync(fs.readFileSync("refs/hg38_NM_000518.5.json.gz")),
     );

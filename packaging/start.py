@@ -1,5 +1,6 @@
 """Offline desktop entry point. User data is separate from the read-only application."""
 
+import json
 import os, sys, webbrowser, threading, time, urllib.request, shutil
 from pathlib import Path
 
@@ -12,6 +13,8 @@ data = (
     if os.name == "nt"
     else Path.home() / "Library/Application Support"
 ) / "SangerVision"
+if os.getenv("VISION_DESKTOP_TEST") == "1" and os.getenv("VISION_DESKTOP_TEST_DATA"):
+    data = Path(os.environ["VISION_DESKTOP_TEST_DATA"])
 if "--check" in sys.argv:
     data = Path(sys.argv[-1])
 (data / "refs").mkdir(parents=True, exist_ok=True)
@@ -22,6 +25,12 @@ for src in (root / "refs").glob("*.json.gz"):
         shutil.copyfile(src, data / "refs" / src.name)
 if not sys.stderr or not sys.stdout:
     sys.stderr = sys.stdout = open(data / "startup.log", "a", encoding="utf8")
+native_launch = os.getenv("VISION_NATIVE_LAUNCH") == "1"
+if native_launch:
+    os.environ["VISION_FINDER_OPEN"] = str(data / "finder-open")
+release_file = root / "release.json"
+if release_file.is_file():
+    os.environ.setdefault("VISION_DESKTOP_BUILD", json.loads(release_file.read_text())["build"])
 import server, uvicorn
 
 if "--check" in sys.argv:
@@ -50,9 +59,11 @@ def browse():
 
 
 if running():
-    webbrowser.open(url)
+    if not native_launch and not selftest:
+        webbrowser.open(url)
 else:
-    if not selftest: threading.Thread(target=browse, daemon=True).start()
+    if not native_launch and not selftest:
+        threading.Thread(target=browse, daemon=True).start()
     uvicorn.run(
         server.app, host="127.0.0.1", port=port, access_log=False, log_config=None
     )

@@ -162,10 +162,6 @@ export function Annotation({ v, r, fa, t, api }) {
                   )}
                 </div>
               ))}
-              <small>
-                {t("Verify the source record.", "رکورد اصلی را بررسی کنید.")}{" "}
-                {result.date?.slice(0, 10)}
-              </small>
             </>
           )}
           {["HBA1", "HBA2", "HBB", "HBD"].includes(r.gene) && (

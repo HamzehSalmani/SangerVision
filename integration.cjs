@@ -29,7 +29,7 @@ const { chromium } = require("playwright");
     await p.goto("http://127.0.0.1:8763");
     const assert = require("node:assert/strict");
     async function checkEmpty() {
-      await p.locator(".dropArea").waitFor();
+      await p.locator(".navOpen").waitFor();
       assert.equal(await p.locator(".read, #diagram").count(), 0);
       assert.match(
         await p.locator("footer").innerText(),
@@ -41,7 +41,7 @@ const { chromium } = require("playwright");
     const openArchive = async (day) => {
       const [chooser] = await Promise.all([
         p.waitForEvent("filechooser"),
-        p.locator(".dropArea button, header .import").click(),
+        p.locator(".navOpen").click(),
       ]);
       await Promise.all([
         p.waitForResponse((r) => r.url().endsWith("/api/inspect") && r.ok()),
@@ -61,7 +61,7 @@ const { chromium } = require("playwright");
     assert.equal(await activeFile.innerText(), await selectedFile.innerText());
     assert.match(await p.locator(".mateFile .filename").innerText(), /\.ab1$/i);
     console.log("empty start and manual open OK");
-    await p.locator(".findings").getByText("زیگوسیتی").waitFor();
+    await p.locator(".explorer .suggestedVariants").waitFor();
     await p.locator(".zygosity").waitFor();
     const svg = p.locator("#diagram");
     const box = await svg.boundingBox();
@@ -174,7 +174,7 @@ const { chromium } = require("playwright");
     console.log(
       "selection, deletion, ALT, Persian position, navigation and notes OK",
     );
-    await p.locator('[title="فارسی / English"]').click();
+    await p.locator('.languageSwitch button[aria-pressed="false"]').click();
     await p.locator("[aria-label=HGVS]").fill("c.20A>T");
     await p.locator("[aria-label=HGVS]").press("Enter");
     await p.getByText("p.(Glu7Val)", { exact: true }).first().waitFor();
@@ -226,19 +226,20 @@ const { chromium } = require("playwright");
       .waitFor();
     assert.equal(await p.locator(".zygosity .direction").count(), 2);
     assert.ok((await p.locator(".zygosity").innerText()).includes("ALT/REF"));
-    await p.locator('[title="فارسی / English"]').click();
+    await p.locator('.languageSwitch button[aria-pressed="false"]').click();
     await p.locator(".zygosity").getByText("هموزیگوت احتمالی").waitFor();
     await p
       .locator(".inspector")
       .screenshot({ path: "/private/tmp/sv-zygosity.png" });
-    await p.locator('[title="فارسی / English"]').click();
+    await p.locator('.languageSwitch button[aria-pressed="false"]').click();
     console.log("HOM, strand evidence and dropout caution OK");
     await openArchive(17);
     await openArchive(28);
-    await p.locator('[aria-label="Search reads"]').fill("GUSB");
-    await p.locator('[title="Batch analysis"]').click();
-    await p.getByText("Analyze 2").click();
-    await p.getByText("Excel · 2").waitFor();
+    const openReads = await p.locator(".read").count();
+    await p.locator(".prefsOpen").click();
+    await p.getByRole("button", { name: "Batch analysis", exact: true }).click();
+    await p.getByRole("button", { name: "Analyze " + openReads, exact: true }).click();
+    await p.getByText("Excel · " + openReads, { exact: true }).waitFor();
     console.log("batch ok");
     await p.keyboard.press("Escape");
     const longName =
@@ -253,8 +254,6 @@ const { chromium } = require("playwright");
     await confirmImport();
     await p.getByText("No mapped reference.").waitFor();
     assert.equal(await activeFile.textContent(), longName);
-    await p.locator('[aria-label="Search reads"]').fill("UNIQUE-TAIL");
-    assert.equal(await p.locator(".read").count(), 1);
     assert.equal(await selectedFile.textContent(), longName);
     const fits = (el) =>
       el.scrollWidth <= el.clientWidth + 1 &&
@@ -264,7 +263,7 @@ const { chromium } = require("playwright");
     await p.setViewportSize({ width: 360, height: 800 });
     assert.ok(await p.locator(".tools h2").evaluate(fits));
     await p.setViewportSize({ width: 1350, height: 860 });
-    console.log("full filenames, wrapping and search OK");
+    console.log("full filenames and wrapping OK");
     await p.locator(".closeFiles").click();
     await checkEmpty();
     console.log("close all OK");
@@ -340,7 +339,7 @@ const { chromium } = require("playwright");
       ".ab1,.abi,.scf,.zip,.rar",
     );
     assert.doesNotMatch(
-      await p.locator(".dropArea").innerText(),
+      await p.locator(".navOpen").innerText(),
       /FASTA|FASTQ|PHD/i,
     );
     let requests = 0;
@@ -355,7 +354,7 @@ const { chromium } = require("playwright");
     await checkEmpty();
     assert.equal(requests, 0);
     await p.locator(".toast").click();
-    await p.locator(".dropArea").evaluate((el) => {
+    await p.locator(".navOpen").evaluate((el) => {
       const transfer = new DataTransfer();
       transfer.items.add(new File([">test\nACGT"], "bad.fa"));
       el.dispatchEvent(
@@ -383,7 +382,7 @@ const { chromium } = require("playwright");
     await checkEmpty();
     const [chooser] = await Promise.all([
       p.waitForEvent("filechooser"),
-      p.locator(".dropArea button").click(),
+      p.locator(".navOpen").click(),
     ]);
     await chooser.setFiles([phd, ab1, forward]);
     await confirmImport();
@@ -421,7 +420,7 @@ const { chromium } = require("playwright");
     };
     const alias = "HBB:c.-138C>T",
       genome = "NC_000011.10:g.5227159G>A";
-    await p.locator('[title="فارسی / English"]').click();
+    await p.locator('.languageSwitch button[aria-pressed="false"]').click();
     for (const value of [
       "۱۹۶",
       "hbb:c.-138c>T",

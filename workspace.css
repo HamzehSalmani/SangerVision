@@ -1,0 +1,268 @@
+.pilot .explorer {
+  order: 2;
+  border-right: none;
+  border-left: 1px solid var(--line);
+  resize: none;
+  width: 266px;
+}
+.readRow {
+  position: relative;
+}
+.readRow:has(.closeRead) .read {
+  padding-right: 34px;
+}
+.readRow .closeRead {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 28px;
+  height: 28px;
+  background: transparent;
+  color: var(--muted);
+}
+.readRow .closeRead:hover {
+  background: var(--tint);
+  color: var(--ink);
+}
+.pilot .tools {
+  padding: 10px 12px;
+  flex-wrap: wrap;
+  border: 1px solid var(--line);
+  background: var(--card);
+  border-radius: 12px;
+  gap: 8px;
+}
+.pilot .focusToggle,
+.pilot .prefsOpen {
+  background: var(--soft);
+  border: 1px solid var(--line);
+  font-weight: 600;
+}
+.pilot .focusToggle[aria-pressed="true"] {
+  background: var(--teal);
+  color: var(--card);
+}
+.pilotPrefs {
+  display: grid;
+  gap: 4px;
+}
+.pilotPrefs h3 {
+  margin: 8px 0 2px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--line);
+  color: var(--teal);
+  font-size: 14px;
+}
+.pilotPrefs label,
+.pilotPrefs button,
+.channels {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  padding: 8px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.pilotPrefs button {
+  background: var(--soft);
+  border: 0;
+}
+.pilotPrefs button:hover {
+  background: var(--tint);
+}
+.pilotPrefs input {
+  accent-color: var(--teal);
+}
+.pilotPrefs .prefsAbout {
+  margin-block-start: 12px;
+}
+.readSettings .filename {
+  display: block;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--soft);
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.readSettings small,
+.readSettingsThreshold p {
+  color: var(--muted);
+  font-size: 13px;
+}
+.readSettingsSave {
+  justify-self: start;
+}
+.readSettingsThreshold {
+  display: grid;
+  gap: 9px;
+  border-top: 1px solid var(--line);
+  padding-block-start: 13px;
+}
+.readSettingsThreshold h3,
+.readSettingsThreshold p {
+  margin: 0;
+}
+.readSettingsThreshold h3 {
+  font-size: 14px;
+  color: var(--teal);
+}
+.thresholdControl,
+.thresholdActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.thresholdControl input {
+  width: min(240px, 78%);
+}
+.thresholdActions {
+  flex-wrap: wrap;
+}
+.channels {
+  flex-wrap: wrap;
+}
+.channels .base {
+  padding: 6px !important;
+}
+.pilot .pilotSummary {
+  width: 100%;
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 11px 16px;
+  gap: 14px;
+  background: var(--card);
+  border: none;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  color: var(--ink);
+  white-space: normal;
+  text-align: start;
+}
+.pilotSummary > bdi {
+  font: 600 16px monospace;
+  overflow-wrap: anywhere;
+}
+.pilotSummary span {
+  color: var(--teal);
+  background: var(--tint);
+  padding: 3px 9px;
+  border-radius: 6px;
+}
+.pilotSummary strong {
+  margin-inline-start: auto;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--teal);
+}
+.pilot .pilotSummary:hover {
+  background: var(--soft);
+}
+.pilot .foot {
+  padding: 4px 14px;
+}
+.pilot .foot small:first-child {
+  display: none;
+}
+.pilot.focused header,
+.pilot.focused footer,
+.pilot.focused .overview,
+.pilot.focused .foot {
+  display: none;
+}
+.pilot.focused .analysisMain {
+  height: 100%;
+  padding: 0 12px 12px;
+}
+.pilot.dimPlot .trace {
+  --bg: #102839;
+  --card: #102839;
+  --soft: #18364b;
+  --ink: #eef7ff;
+  --muted: #bad3e2;
+  --line: #345065;
+  --teal: #78ddce;
+  --tint: #1f494d;
+  --A: #31cf98;
+  --G: #e0eaf6;
+  --C: #62a3ff;
+  --T: #ff7282;
+  --diffBg: #543c18;
+  --diffInk: #f7ca70;
+  background: var(--card);
+}
+@media (max-width: 980px) {
+  .pilot .explorer {
+    inset: 0 0 0 auto;
+  }
+  .pilot main {
+    height: 100%;
+  }
+  .pilot .workspace {
+    flex-wrap: nowrap;
+  }
+}
+@media (max-width: 700px) {
+  .pilot .prefsOpen span,
+  .pilot .pilotTag {
+    display: none;
+  }
+  .pilot .pilotSummary {
+    gap: 5px;
+    padding: 7px;
+  }
+  .pilot .tools {
+    padding: 5px;
+  }
+  .pilot .bar {
+    gap: 4px;
+  }
+  .pilot .tools button {
+    padding: 5px;
+  }
+}
+.pilot .tools button.focusToggle[aria-pressed="true"]:hover,
+.pilot .tools button.focusToggle[aria-pressed="true"] {
+  background: var(--sv-action);
+  color: white;
+  border-color: var(--sv-action);
+}
+.pilot .pilotBar {
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 48px;
+}
+.pilot .pilotBar .refLaunch {
+  max-width: 100%;
+}
+.pilot .tools .fileTitles {
+  overflow-wrap: anywhere;
+}
+.dnaMatches {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 6px 12px;
+  background: var(--tint);
+  font-size: 13px;
+  color: var(--ink);
+}
+.dnaMatches button,
+.dnaMatches select {
+  padding: 4px 8px;
+  min-height: 28px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  font-size: 12px;
+}
+.dnaMatches .matchPosition {
+  color: var(--teal);
+  font-weight: 600;
+}
+.dnaMatches .clearDNA {
+  margin-inline-start: auto;
+}

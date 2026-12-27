@@ -1,102 +1,73 @@
 # SangerVision
 
-[![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-08786f.svg)](LICENSE)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-08786f.svg)](LICENSE) · [فارسی](README.fa.md)
 
-**English** · [راهنمای فارسی](README.fa.md)
+SangerVision is an open-source desktop workspace for reviewing Sanger sequencing chromatograms. It aligns reads to a reference, suggests candidate variants and lets you inspect the underlying peaks before interpreting an HGVS name. The workspace runs locally in your browser and supports English and Persian.
 
-**Click a peak. Compare both reads. Preview the HGVS change in the same view.**
+**For Research Use Only (RUO).**
+Not intended for clinical diagnosis. All results require independent expert verification.
 
-SangerVision is an open-source app for reviewing Sanger chromatograms. Select a base or range to investigate a change, even if it isn't in the suggested findings.
+[Download the latest release](https://github.com/HamzehSalmani/SangerVision/releases/latest) · [Installation guide](docs/INSTALL.md) · [Run from source](#run-from-source)
 
-[Download for macOS or Windows](https://github.com/HamzehSalmani/SangerVision/releases/latest) · [First review](#review-your-first-trace)
+![SangerVision showing a synthetic HBB read pair, a reference difference and the suggested variants list](docs/screenshots/trace-en.png)
 
-> **For Research Use Only (RUO).**<br>
-> Not intended for clinical diagnosis. All results require independent expert verification.
+## What you can do
 
-![Paired synthetic HBB traces showing the selected base, HGVS preview and peak evidence](docs/screenshots/trace-en.png)
-
-**Read the example.** At HBB `c.20`, the second peak reaches **65.5%** of the main peak in the forward read and **72.4%** in the reverse read. The inspector shows both ratios alongside the HGVS preview, `NM_000518.5:c.20A>T`. These are peak-height ratios, not variant allele fractions. Both traces are synthetic.
-
-## Why choose SangerVision?
-
-- **See why a site was flagged.** Compare base quality, peak ratios, the selected threshold and agreement between reads. When evidence is weak, inspect the warning before recording a decision.
-- **Investigate a change by hand.** Select a range, choose an edit and preview its HGVS description. For supported deletions in repeats, compare equivalent intervals with the normalized name.
-- **Check results against your own controls.** Compare a batch with expected variants and review unresolved cases separately. Reuse a custom gene panel across runs.
-- **Keep traces on your computer.** Review reads offline with installed references. Optional online lookups can send selected identifiers or variant details. [See data handling](#data-and-privacy).
-- **Work in English or Persian.** Switch languages in the workspace or guided tour. The analysis code is available under [Apache 2.0](LICENSE).
+- **Review both directions side by side in the same view.** Pair forward and reverse reads manually, or add the opposite read later. Switch between the original and reference-aligned views.
+- **Go from a peak to its HGVS position.** Search by a nucleotide HGVS expression, read position or DNA sequence. Select a base or drag across a region to inspect the coordinates and candidate change.
+- **See the sequence context at a glance.** Reference tracks mark exons, introns, UTRs and flanking regions. A `≠` marks a called base that differs from the reference. Suggested variants appear in one list with region labels and provisional zygosity when available.
+- **Review a full trace or export a selected region.** The normal, focus and full-sequence views support detailed and whole-read review. Full-sequence view wraps the chromatogram into rows and has independent peak scaling. The export tool saves a selected part of the chromatogram as PNG.
+- **Choose the reference explicitly.** Select a whole gene and transcript, with MANE Select preferred when available, or use your own FASTA offline. Online variant lookup shows available ClinVar, dbSNP and population data.
 
 <details>
-<summary>View the reference selector and Persian interface</summary>
+<summary>Reference selection and the Persian interface</summary>
 
-![Selecting the HBB whole-gene reference for two reads](docs/screenshots/reference.png)
+![Reference selection for a synthetic HBB pair](docs/screenshots/reference.png)
 
-![Reviewing the same synthetic traces in Persian](docs/screenshots/trace-fa.png)
+![The same synthetic Sanger traces in Persian](docs/screenshots/trace-fa.png)
 
 </details>
 
-## Download and install
+## Install on macOS or Windows
 
-[Release notes for v0.2.6](https://github.com/HamzehSalmani/SangerVision/releases/tag/v0.2.6)
+| Platform | Download |
+| --- | --- |
+| macOS with Apple Silicon | [SangerVision-macOS-arm64.zip](https://github.com/HamzehSalmani/SangerVision/releases/latest/download/SangerVision-macOS-arm64.zip) |
+| Windows x64 | [SangerVision-Setup-x64.exe](https://github.com/HamzehSalmani/SangerVision/releases/latest/download/SangerVision-Setup-x64.exe) |
+| Windows x64 ZIP | [SangerVision-Windows-x64.zip](https://github.com/HamzehSalmani/SangerVision/releases/latest/download/SangerVision-Windows-x64.zip) |
 
-| Platform | Download | Installation |
-| --- | --- | --- |
-| macOS · Apple Silicon | [macOS ZIP](https://github.com/HamzehSalmani/SangerVision/releases/download/v0.2.6/SangerVision-macOS-arm64.zip) | Extract the ZIP, move `SangerVision.app` to Applications and open it. |
-| Windows · x64 | [Download Setup.exe](https://github.com/HamzehSalmani/SangerVision/releases/download/v0.2.6/SangerVision-Setup-x64.exe) | Run the setup wizard once. Choose whether to create a desktop shortcut, then select **Install**. |
-
-The desktop app opens in your browser at [127.0.0.1:8742](http://127.0.0.1:8742). The macOS build requires Apple Silicon and macOS 26 or later. It was tested with a synthetic trace. It is ad hoc signed and has no Apple notarization.
-
-### Windows setup
-
-The offline installer includes the runtime and local references. It installs for the current Windows user. Save your work and close any running desktop instance before updating. If you installed with `Install.cmd`, run the wizard under the same Windows account to update in place.
-
-Launch SangerVision from the Start menu or the optional desktop shortcut. To uninstall, open **Settings → Apps → Installed apps** and select SangerVision. Local projects and reference data remain in `%LOCALAPPDATA%\SangerVision`.
-
-The installer is unsigned. Windows may display an unknown publisher warning. Verify the [release](https://github.com/HamzehSalmani/SangerVision/releases/tag/v0.2.6) and its SHA-256 digest before installation. The [ZIP package](https://github.com/HamzehSalmani/SangerVision/releases/download/v0.2.6/SangerVision-Windows-x64.zip) remains available.
+The desktop packages include the runtime and a set of local references. macOS Gatekeeper and Windows SmartScreen may show warnings because the packages have no publisher certificate. Follow the platform-specific steps and verify the file against the release checksums. [Installation, updates and security prompts](docs/INSTALL.md)
 
 ## Review your first trace
 
-1. **Open your files.** Choose AB1, ABI or SCF v3 files, or a ZIP or RAR archive containing them. You can load both directions together. Check that paired filenames and read directions match your sample records.
-2. **Choose a reference.** Check the full filenames above the gene field. Type a gene such as `HBB` or an accession such as `NM_000518.5`. If it is missing, **Download & apply** retrieves the reference and aligns the selected files. For mixed genes, use **Auto detect** or a panel. Auto detect searches installed references by sequence. Gene labels in filenames never select a reference. Only Auto detect and panel mode warn about conflicting labels. If there is no reliable match, click the warning to enter a gene without reopening the file.
-   For partial symbols such as `FRMPD`, click **Download** to see matching symbols and transcripts. Select the intended gene before downloading.
+1. Open an AB1, ABI, SCF v3, ZIP or RAR file. The reference dialog shows the selected filenames so you can choose the correct gene.
+2. Select an available local reference, fetch the public reference online, or use a personal FASTA. Confirm the transcript before interpreting HGVS names.
+3. On the chromatogram, select a peak or choose an item from **Suggested variants**. Review both reads when available and inspect the peak shape, base quality and reference alignment.
+4. Open **Review site** to inspect and copy the HGVS names. Use **Search variant databases online** to request database information for the selected genomic variant.
 
-   To add a reverse trace later, select the aligned forward read and click **Add opposite read**. Choose a file or an open read. Check both filenames, orientation and overlap against the sample records before confirming. **Manage pair** lets you unlink without closing either read. Save the project to retain the pair.
-
-3. **Find a position.** Click a peak, drag across several bases, or enter a read number or HGVS expression in the search box. A read number counts from the start of the file. A position such as `c.20` depends on the selected transcript.
-4. **Inspect the evidence.** Compare the reference and sample rows, check the opposite read when available, and review quality and coverage. To explore a substitution, deletion or insertion, choose the edit type in **Inspector** and check the HGVS preview.
-5. **Save your review.** Use **Projects** to save your work before reloading the page. Use **Export** for reports and trace images. Manual base edits affect the display and edited FASTA only. They do not change automated analysis or VCF output.
-
-The guided tour starts on first use and continues when you open a read. Replay it from **Tour** on the start screen or **Evidence guide** in the workspace.
+The screenshots were generated with synthetic traces. The candidate calls and provisional zygosity require independent expert review.
 
 ## Data and privacy
 
-Trace analysis runs locally. The app stores saved projects and reviews in a local SQLite database without application-level encryption. Protect the database, project files and exports.
-
-| Installation | Data location |
-| --- | --- |
-| macOS | `~/Library/Application Support/SangerVision/` |
-| Windows | `%LOCALAPPDATA%\SangerVision\` |
-| From source | `projects.sqlite` in the repository directory |
-
-Reference downloads, online HGVS checks and variant database lookups use external services. Depending on the action, these requests can share public reference coordinates, an HGVS expression or a genomic variant and genome build. Only use online features when permitted. Keep patient data out of public GitHub issues and screenshots.
+Trace processing runs on your computer. Public reference downloads request the selected gene or accession, and variant database lookup sends the selected genomic identifier and assembly when requested. The local database and PNG exports may contain sensitive information. Store and share them according to your organization’s data-handling rules.
 
 ## Run from source
 
-With Python 3.12, Node.js and npm installed, run these commands from the repository root on macOS or Linux.
+Use Python 3.12 and Node.js with npm. Create a virtual environment from the repository root.
 
 ```sh
 python3.12 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
+. .venv/bin/activate
+python -m pip install -r requirements.txt
 npm ci
 npm run build
-.venv/bin/python launch.py
+python launch.py
 ```
 
-The source launcher uses [127.0.0.1:8741](http://127.0.0.1:8741). Archive import uses `bsdtar` on macOS and Linux or `tar.exe` on Windows. Online reference downloads require `curl`.
+On Windows, use `py -3.12 -m venv .venv` and `.\.venv\Scripts\python.exe` in place of the activated Python. The local address is [http://127.0.0.1:8742/](http://127.0.0.1:8742/). Close any running SangerVision desktop instance before starting a different build from source.
 
-Run the Python tests with `.venv/bin/python -m pytest -q`. The private archive test skips when its fixtures are absent. Some browser tests in `integration.py` also require local fixtures outside this repository. Building desktop packages requires the runtime and icon assets referenced by [the packaging script](packaging/build.py).
+Run the Python checks with `python -m pytest -q`. The private archive test skips when its local fixtures are absent. Desktop packaging on Apple Silicon uses [packaging/build.py](packaging/build.py), with `VISION_WINDOWS_RUNTIME` set to a compatible Windows x64 Python runtime directory containing the bundled dependencies.
 
-## License
+## License and developer
 
-Copyright © 2026 Hamzeh Salmani. The original SangerVision code is licensed under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE) and [third-party notices](THIRD_PARTY_NOTICES.md) for attribution and bundled components.
-
-Developed by [Hamzeh Salmani](https://github.com/HamzehSalmani).
+SangerVision is released under [Apache 2.0](LICENSE). See [NOTICE](NOTICE) and [third-party notices](THIRD_PARTY_NOTICES.md) for details. Developed by [Hamzeh Salmani](https://github.com/HamzehSalmani).

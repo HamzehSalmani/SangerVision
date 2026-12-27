@@ -152,6 +152,83 @@ def shifted_insert(ref, observed, start, step):
     return None
 
 
+def extended_shift(ref, d, m, mapped, peaks, step, ratios):
+    """Review-only second pass for long tandem copies and imbalanced deletions."""
+    n = 48
+    for i in range(14, len(peaks) - n + 1):
+        if (
+            len(peaks[i]) != 2
+            or sum(v >= 0.23 for v in ratios[i : i + n]) < 12
+        ):
+            continue
+        anchors = Counter(
+            mapped[j] + step * (i - j)
+            for j in range(i - 14, i)
+            if j in mapped and d["q"][j] >= 20 and len(peaks[j]) == 1
+        )
+        if not anchors:
+            continue
+        pos, count = anchors.most_common(1)[0]
+        if (
+            count < 11
+            or min(pos, pos + step * (n - 1), pos - 14 * step) < 0
+            or max(pos, pos + step * (n - 1), pos - 14 * step) >= len(ref.s)
+        ):
+            continue
+        if any(peaks[i - j] != {ref.s[pos - j * step]} for j in range(1, 7)):
+            continue
+        positions = [pos + j * step for j in range(n)]
+        scores = []
+        for delta in range(-60, 61):
+            shift = delta * step
+            if min(positions) + shift < 0 or max(positions) + shift >= len(ref.s):
+                continue
+            matches = [
+                obs == {ref.s[k], ref.s[k + shift]}
+                for obs, k in zip(peaks[i : i + n], positions)
+            ]
+            dual = sum(ok and len(peaks[i + j]) == 2 for j, ok in enumerate(matches))
+            scores.append((sum(matches), delta, dual, matches[0], sum(matches[24:])))
+        scores.sort(reverse=True)
+        if len(scores) < 2:
+            continue
+        score, delta, dual, first, tail = scores[0]
+        if (
+            not first
+            or score < 40
+            or dual < 17
+            or tail < 19
+            or score - scores[1][0] < 8
+        ):
+            continue
+        if delta > 0:
+            l = pos if step == 1 else pos + 1 - delta
+            h = l + delta
+            alt = ""
+        elif -n <= delta < -8:
+            l = h = pos if step == 1 else pos + 1
+            alt = ref.s[l + delta : l] if step == 1 else ref.s[l : l - delta]
+            if len(alt) != -delta:
+                continue
+        else:
+            continue
+        l, h, alt = normalize(ref.s, l, h, alt)
+        if min(m["mp"]) <= l <= h <= max(m["mp"]) + 1 and (
+            not alt or ref.s[l - len(alt) : l] == alt
+        ):
+            return dict(
+                p=l,
+                r=h,
+                alt=alt,
+                readBase=i + 1,
+                matched=score,
+                window=n,
+                dual=dual,
+                extended=True,
+            )
+    return None
+
+
 def mixed_event(ref, d, m, include_insert=True, retry_junction=False):
     """Screen for one abrupt, sustained two-register trace. Work in raw
     peak order: the single-sequence alignment can already have gaps here.
@@ -162,12 +239,23 @@ def mixed_event(ref, d, m, include_insert=True, retry_junction=False):
     mapped = {i: p for p, i in m["mp"].items()}
     # Compare unordered channel sets, since the higher allele can alternate.
     peaks = []
+    sensitive = []
+    ratios = []
     comp = str.maketrans("ACGT", "TGCA")
     for x in d["x"]:
         heights = [
             (max(t[x - 2 : x + 3]), b) for b, t in d["t"].items() if 2 <= x < len(t) - 2
         ]
         top = max(heights, default=(0, ""))[0]
+        if include_insert:
+            sensitive.append(
+                {
+                    b.translate(comp) if m["rev"] else b
+                    for h, b in heights
+                    if top and h >= 0.15 * top
+                }
+            )
+            ratios.append(sorted(heights)[-2][0] / top if top else 0)
         peaks.append(
             {
                 b.translate(comp) if m["rev"] else b
@@ -243,6 +331,8 @@ def mixed_event(ref, d, m, include_insert=True, retry_junction=False):
             return dict(
                 p=l, r=h, readBase=i + 1, matched=score, window=window, dual=dual
             )
+    if include_insert and not retry_junction:
+        return extended_shift(ref, d, m, mapped, sensitive, direction, ratios)
     return None
 
 
@@ -297,6 +387,12 @@ def inspect(ref, d, m, other=None, om=None, mode="Germline", threshold=None):
     for p in range(lo, hi + 1):
         c, e, region = ref.location(p)
         flank = ref.flank_coordinate(p) if not c else ""
+        flank_side = ""
+        if ref.nc and ref.ep:
+            if p < ref.ep[0]:
+                flank_side = "upstream"
+            elif p > ref.ep[-1]:
+                flank_side = "downstream"
         idx = ref.index.get(p)
         cod = idx // 3 + 1 if idx != None else None
         aa = ref.aa[cod - 1] if cod and ref.aa else ""
@@ -313,6 +409,7 @@ def inspect(ref, d, m, other=None, om=None, mode="Germline", threshold=None):
                 e=e,
                 region=region,
                 flank=flank,
+                flankSide=flank_side,
                 flankDistance=(ref.ep[0] - p if p < ref.ep[0] else p - ref.ep[-1])
                 if flank
                 else None,

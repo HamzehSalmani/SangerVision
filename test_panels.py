@@ -142,7 +142,13 @@ def test_template_and_bounds(page):
     p = next(x for x in page.get("/api/project").json()["panels"] if x["name"] == "RAS")
     k = upload(page, KRAS, {"kind": "panel", "id": p["id"]})
     out = page.post("/api/summary", json={"id": k}).json()
-    assert out["mode"] == "RAS" and out["gene"] == "KRAS" and len(out["targets"]) == 3
+    assert out["mode"] == "Germline"
+    assert out["gene"] == "KRAS" and len(out["targets"]) == 3
+    assert page.post("/api/meta", json={"id": k, "mode": "Somatic"}).is_success
+    choice = {"kind": "panel", "id": p["id"]}
+    assert page.post("/api/choose", json={"ids": [k], "choice": choice}).is_success
+    assert page.post("/api/summary", json={"id": k}).json()["mode"] == "Somatic"
+    assert not page.post("/api/meta", json={"id": k, "mode": "RAS"}).is_success
     assert not page.post("/api/panels/remove", json={"id": p["id"]}).is_success
 
 
@@ -361,11 +367,17 @@ def test_windows_reference_fetch(monkeypatch):
 
     def fake(cmd, **kwargs):
         assert cmd[0] == "curl.exe" and kwargs["creationflags"] == 0x08000000
-        return b"test"
+        reference.Path(cmd[cmd.index("-o") + 1]).write_bytes(b"test")
+        reference.Path(cmd[cmd.index("-D") + 1]).write_bytes(b"Content-Length: 4\r\n")
+        polls = iter([None, 0])
+        return SimpleNamespace(poll=lambda: next(polls), wait=lambda timeout: 0, returncode=0)
 
+    events = []
+    monkeypatch.setattr(reference, "progress", SimpleNamespace(get=lambda: lambda *args: events.append(args)))
     monkeypatch.setattr(reference, "os", SimpleNamespace(name="nt"))
     monkeypatch.setattr(
         reference.subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False
     )
-    monkeypatch.setattr(reference.subprocess, "check_output", fake)
+    monkeypatch.setattr(reference.subprocess, "Popen", fake)
     assert reference.fetch("https://example.org") == b"test"
+    assert ("sequence", 4, 4) in events

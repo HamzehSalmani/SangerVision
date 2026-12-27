@@ -1,12 +1,28 @@
 Local research and expert review
-Mac Apple Silicon — Extract, copy SangerVision.app to Applications, then launch.
-Windows x64 — Extract the entire archive to a short path and run Install.cmd. A desktop shortcut is created.
-The app opens in your default browser at http://127.0.0.1:8742. Its local service stays up until the process exits or you log out. Close it before updating.
-Data lives under ~/Library/Application Support/SangerVision on macOS or %LOCALAPPDATA%\SangerVision on Windows. The database is local and not encrypted by this app. Protect this directory and saved exports. No data is migrated from the development instance.
-Trace analysis is offline. Public reference downloads, online HGVS normalization and database lookups require internet access and send the selected identifiers. Use only where allowed.
+
+Download and install:
+https://github.com/HamzehSalmani/SangerVision/releases/latest
+
+Step-by-step installation and first-run security prompts:
+https://github.com/HamzehSalmani/SangerVision/blob/main/docs/INSTALL.md
+https://github.com/HamzehSalmani/SangerVision/blob/main/docs/INSTALL.fa.md
+
+macOS (Apple Silicon): Extract the ZIP and move SangerVision.app to Applications.
+Windows (x64): Use the graphical Setup.exe. If using this ZIP instead, extract
+all of its files before running Install.cmd. Verify the release SHA-256 first.
+
+The workspace opens in your default browser at http://127.0.0.1:8742/.
+Save your work and close the running application before updating.
+The user data folder is ~/Library/Application Support/SangerVision on macOS
+or %LOCALAPPDATA%\SangerVision on Windows.
+
+On first launch, follow the guided tour. Open your files and choose the gene
+and transcript or supply your own FASTA. The About button shows the version
+and developer information. Trace analysis runs locally. Online reference
+and variant requests send the selected public identifiers.
+
 For Research Use Only (RUO).
 Not intended for clinical diagnosis. All results require independent expert verification.
 
-SangerVision is licensed under Apache-2.0. See LICENSE, NOTICE and THIRD_PARTY_NOTICES.md in the vision folder.
-
-On first launch, follow the guided tour. Select your files and choose a gene or automatic detection. Click About in the footer for version and developer details.
+SangerVision is licensed under Apache-2.0. See LICENSE, NOTICE, and
+THIRD_PARTY_NOTICES.md in the vision folder.

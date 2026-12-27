@@ -8,8 +8,8 @@
   --teal: #08766f;
   --tint: #def4ef;
   --warn: #a85209;
-  --diffBg: #fff0bd;
-  --diffEdge: #c27811;
+  --diffBg: #faedcf;
+  --diffInk: #945708;
   --A: #069966;
   --T: #e34951;
   --C: #2472ed;
@@ -28,7 +28,7 @@
   --tint: #1c3c42;
   --warn: #fbb365;
   --diffBg: #483518;
-  --diffEdge: #efb050;
+  --diffInk: #efb050;
   --A: #38df9e;
   --T: #ff7d86;
   --G: #dce4ee;
@@ -146,7 +146,6 @@ footer,
 .search,
 .brand,
 .local,
-.group,
 .decisions {
   display: flex;
   align-items: center;
@@ -285,10 +284,6 @@ aside {
   font-size: 12px;
   color: var(--muted);
 }
-.explorer .search,
-.explorer select {
-  margin: 0 12px 10px;
-}
 .search {
   border: 1px solid var(--line);
   padding: 0 8px;
@@ -312,12 +307,6 @@ aside {
   flex: 1;
   overflow: auto;
   padding: 0 8px;
-}
-.group {
-  color: var(--muted);
-  font-size: 11px;
-  padding: 12px 4px 6px;
-  letter-spacing: 0.5px;
 }
 .filename {
   white-space: pre-wrap;
@@ -460,12 +449,11 @@ input[type="range"] {
   align-items: center;
   white-space: nowrap;
 }
-.traceKey i {
-  background: var(--diffBg);
-  border: 1px solid var(--diffEdge);
-  border-radius: 3px;
-  width: 12px;
-  height: 14px;
+.traceKey .differenceSymbol {
+  color: var(--diffInk);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
 }
 .trace svg {
   display: block;
@@ -516,7 +504,6 @@ footer {
   color: var(--muted);
   padding: 4px 14px;
 }
-.findings .pad,
 .scroll {
   overflow: auto;
 }
@@ -875,16 +862,13 @@ a {
   .toast,
   .tools,
   .slim,
-  .overview,
-  .resultBar,
-  .findings button.icon {
+  .overview {
     display: none !important;
   }
   .workspace,
   main,
   .sheet,
-  .scroll,
-  .findings {
+  .scroll {
     display: block;
     overflow: visible;
     max-height: none;
@@ -1171,38 +1155,6 @@ a {
 .start p {
   text-align: center;
 }
-.dropArea {
-  width: min(100%, 540px);
-  margin-top: auto;
-  padding: clamp(24px, 6vh, 52px) 18px;
-  background: var(--card);
-  border: 1.5px dashed color-mix(in srgb, var(--teal) 52%, var(--line));
-  border-radius: 18px;
-}
-.folderIcon {
-  display: grid;
-  place-items: center;
-  width: 68px;
-  height: 68px;
-  border-radius: 20px;
-  background: var(--tint);
-  color: var(--teal);
-  margin: 0 auto;
-}
-.dropArea h1 {
-  margin: 20px 0 6px;
-  font-size: 23px;
-  font-weight: 600;
-  color: var(--ink);
-}
-.dropArea button {
-  margin: 24px 0 18px;
-  padding: 11px 26px;
-  font-weight: 600;
-}
-.dropArea small {
-  display: block;
-}
 .start > p {
   margin-bottom: auto;
   max-width: 520px;
@@ -1357,9 +1309,6 @@ a {
   flex-wrap: wrap;
   font-size: 11.5px;
 }
-.readInfo > span:last-child {
-  white-space: nowrap;
-}
 .read {
   gap: 4px;
 }
@@ -1392,18 +1341,6 @@ a {
   }
 }
 
-footer .aboutVersion {
-  border: none;
-  background: transparent;
-  color: var(--teal);
-  padding: 0 6px 0 0;
-  font-size: inherit;
-  min-height: 0;
-}
-footer .aboutVersion:hover {text-decoration: underline;}
-.aboutRelease {display: grid; gap: 12px; padding: 12px;}
-.aboutRelease strong {font-size: 20px; color: var(--teal);}
-.aboutRelease a {color: var(--teal); overflow-wrap: anywhere; width: fit-content; max-width: 100%;}
 .start .researchNotice {
   max-width: min(530px, 92vw);
   text-align: center;

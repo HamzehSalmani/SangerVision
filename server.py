@@ -1,3 +1,4 @@
+import base64
 import functools
 import gzip
 import io
@@ -5,14 +6,16 @@ import json
 import os
 import re
 import sqlite3
+import stat
 import threading
+import time
 import uuid
 from contextvars import ContextVar
 from pathlib import Path
 
 import xlsxwriter
 from fastapi import FastAPI, File, Form, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -51,12 +54,27 @@ def reference_bank():
         return refs | private_refs.get(workspace.get(), {})
 
 
-def insert_reads(items, choice):
+def read_mode(row):
+    mode = row.get("mode") or "Germline"
+    return {
+        "Auto": "Germline",
+        "HBB": "Germline",
+        "Family": "Germline",
+        "RAS": "Somatic",
+    }.get(mode, mode)
+
+
+def validate_mode(mode):
+    require(mode in ("Germline", "Somatic"), "Invalid analysis type")
+
+
+def insert_reads(items, choice, mode="Germline"):
     added = 0
     for d in items:
         meta = {k: v for k, v in d.items() if k not in ["s", "q", "x", "t"]}
         meta.update(
             choice=choice,
+            mode=mode,
             length=len(d["s"]),
             trace=bool(d["t"]),
             control=d["gene"] == "HIDI" or len(d["s"]) < 20,
@@ -164,6 +182,67 @@ def main():
     return FileResponse(root / "static/index.html")
 
 
+@app.get("/desktop-ready")
+def desktop_ready():
+    if not os.getenv("VISION_DESKTOP_BUILD") and not os.getenv("VISION_FINDER_OPEN"):
+        return Response(status_code=404)
+    return PlainTextResponse(
+        "SangerVision desktop open 2",
+        headers={"X-SangerVision-Build": os.getenv("VISION_DESKTOP_BUILD", "")},
+    )
+
+
+@app.post("/api/finder-open")
+def finder_open(body: dict):
+    directory = os.getenv("VISION_FINDER_OPEN")
+    token = body.get("token")
+    if not directory or not isinstance(token, str) or not re.fullmatch(r"[a-f0-9]{32}", token):
+        return Response(status_code=404)
+    manifest = Path(directory) / (token + ".json")
+    with lock:
+        if not manifest.is_file():
+            return Response(status_code=404)
+        try:
+            fresh = time.time() - manifest.stat().st_mtime <= 600
+            paths = json.loads(manifest.read_bytes()) if fresh else []
+        except (OSError, ValueError):
+            paths = []
+        finally:
+            manifest.unlink(missing_ok=True)
+    if not isinstance(paths, list) or not paths or len(paths) > 64:
+        raise ValueError("Select between 1 and 64 chromatograms in Finder and try again.")
+    files = []
+    skipped = 0
+    remaining = 64 * 1024 * 1024
+    for value in paths:
+        if not isinstance(value, str):
+            skipped += 1
+            continue
+        path = Path(value)
+        if not path.is_absolute() or path.suffix.lower() not in {".ab1", ".abi", ".scf"}:
+            skipped += 1
+            continue
+        try:
+            flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
+            with os.fdopen(os.open(path, flags), "rb") as source:
+                info = os.fstat(source.fileno())
+                if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= remaining:
+                    skipped += 1
+                    continue
+                data = source.read(info.st_size + 1)
+                if len(data) != info.st_size:
+                    skipped += 1
+                    continue
+        except OSError:
+            skipped += 1
+            continue
+        remaining -= len(data)
+        files.append({"name": path.name, "data": base64.b64encode(data).decode("ascii")})
+    if not files:
+        raise ValueError("No readable chromatograms were received from Finder.")
+    return {"files": files, "skipped": skipped}
+
+
 @app.get("/favicon.ico")
 def favicon():
     return FileResponse(root / "static/favicon.ico", media_type="image/x-icon")
@@ -229,8 +308,9 @@ def assign_reference(x: dict):
             row = rows[key]
             row["choice"] = spec
             row.pop("ref", None)
-            if spec.get("mode", "Auto") != "Auto":
-                row.pop("mode", None)
+            if x.get("mode"):
+                validate_mode(x["mode"])
+                row["mode"] = x["mode"]
             db.execute(
                 "update opened set meta=? where workspace=? and id=?",
                 (json.dumps(row), workspace.get(), key),
@@ -340,7 +420,7 @@ def pair_reads(
         choice = panels.choice({"kind": "single", "ref": ref}, bank, [])
         with db:
             if candidate not in rows:
-                insert_reads([incoming], choice)
+                insert_reads([incoming], choice, read_mode(rows[anchor]))
                 rows = {z["id"]: z for z in metas()}
             for key, opposite in ((anchor, candidate), (candidate, anchor)):
                 row = rows[key]
@@ -378,6 +458,7 @@ def project():
         )
     return dict(
         pairing=True,
+        supportsCloseRead=True,
         reads=rows,
         panels=list_panels(),
         refs=[pack(r) for r in reference_bank().values()],
@@ -394,8 +475,35 @@ def close_files():
     return {"ok": True}
 
 
+@app.post("/api/close-read")
+def close_read(x: dict):
+    key = x.get("id")
+    require(isinstance(key, str) and key, "Unknown read")
+    with lock:
+        with db:
+            removed = db.execute(
+                "delete from opened where workspace=? and id=?",
+                (workspace.get(), key),
+            ).rowcount
+            if removed:
+                for row in metas():
+                    links = [
+                        field for field in ("linked", "mate") if row.get(field) == key
+                    ]
+                    if links:
+                        for field in links:
+                            row.pop(field)
+                        update_row(row)
+                mapped.cache_clear()
+        return project()
+
+
 @app.post("/api/import")
-def ingest(files: list[UploadFile] = File(...), choice: str = Form("")):
+def ingest(
+    files: list[UploadFile] = File(...), choice: str = Form(""), mode: str = Form("")
+):
+    if mode:
+        validate_mode(mode)
     selection = panels.choice(
         json.loads(choice) if choice else {"kind": "auto"},
         reference_bank(),
@@ -405,11 +513,13 @@ def ingest(files: list[UploadFile] = File(...), choice: str = Form("")):
     ds, errors = reads.import_files([(f.filename, f.file.read()) for f in files], batch)
     require(ds, "No valid chromatograms")
     with lock, db:
-        cnt = insert_reads(ds, selection)
+        cnt = insert_reads(ds, selection, mode or "Germline")
     if cnt < len(ds) and choice:
         # Reapply an explicitly chosen reference to existing reads without
         # replacing their saved metadata, pairing or review history.
-        assign_reference({"ids": [d["id"] for d in ds], "choice": selection})
+        assign_reference(
+            {"ids": [d["id"] for d in ds], "choice": selection, "mode": mode}
+        )
     return dict(
         first=ds[0]["id"],
         added=cnt,
@@ -432,6 +542,8 @@ def edit(x: dict):
 
 @app.post("/api/meta")
 def meta(x: dict):
+    if "mode" in x:
+        validate_mode(x["mode"])
     with lock, db:
         old = next((d for d in metas() if d["id"] == x["id"]), None)
         require(old, "Unknown read")
@@ -469,15 +581,9 @@ def inspect_read(x: dict):
         else mapped(workspace.get(), k, spec.get("ref", ""), spec["build"], keys)
     )
     matched = reference_bank()[m["key"]].gene if m else a["gene"]
-    mode = x.get("mode") or a.get("mode") or spec.get("mode", "Auto")
-    if mode == "Auto":
-        mode = (
-            "RAS"
-            if matched in ("NRAS", "KRAS", "BRAF")
-            else "HBB"
-            if matched == "HBB"
-            else "Germline"
-        )
+    if x.get("mode"):
+        validate_mode(x["mode"])
+    mode = x.get("mode") or read_mode(a)
     details = dict(
         choice=spec,
         ambiguous=feedback.get("ambiguous", []),
@@ -598,8 +704,50 @@ def excel(x: dict):
     )
 
 
+from concurrent.futures import ThreadPoolExecutor
+
+
+ref_jobs = {}
+annotation_pool = ThreadPoolExecutor(max_workers=1)
+annotation_task = None
+
+
+def optional_mane():
+    global annotation_task
+    with lock:
+        if annotation_task is None or (
+            annotation_task.done() and annotation_task.exception()
+        ):
+            annotation_task = annotation_pool.submit(reference.mane)
+        return annotation_task
+
+
+@app.post("/api/reference-progress")
+def reference_progress(x: dict):
+    return ref_jobs.get((workspace.get(), x.get("job")), {})
+
+
 @app.post("/api/reference")
 def add_ref(x: dict):
+    job = x.get("job")
+    if not job:
+        return resolve_ref(x)
+    require(isinstance(job, str) and re.fullmatch("[a-f0-9]{32}", job), "Invalid job")
+    key = (workspace.get(), job)
+
+    def report(stage, received=0, total=None):
+        ref_jobs[key] = dict(stage=stage, received=received, total=total)
+
+    token = reference.progress.set(report)
+    try:
+        report("search")
+        return resolve_ref(x)
+    finally:
+        reference.progress.reset(token)
+        ref_jobs.pop(key, None)
+
+
+def resolve_ref(x):
     build = x.get("build", "hg38")
     if "dna" in x:
         require(bool(x["dna"].strip()), "Invalid FASTA")
@@ -633,23 +781,31 @@ def add_ref(x: dict):
             for r in reference_bank().values()
             if r.a["build"] == build and term in (r.tx, r.gene, r.tx.split(".")[0])
         ]
-        if len(existing) == 1:
+        mane_existing = [r for r in existing if r.a.get("mane")]
+        local = mane_existing if len(mane_existing) == 1 else existing
+        if len(local) == 1 and not x.get("lookup"):
+            selected_ref = local[0]
             if (
                 x.get("save")
-                and not (reference.ROOT / (existing[0].key + ".json.gz")).exists()
+                and not (reference.ROOT / (selected_ref.key + ".json.gz")).exists()
             ):
-                reference.save(existing[0].a)
-            return pack(existing[0])
+                reference.save(selected_ref.a)
+            return pack(selected_ref)
         try:
-            rows = (
-                l.split("\t")
-                for l in reference.table(
-                    build,
-                    "ncbiRefSeq"
-                    if term.startswith(("NM_", "NR_"))
-                    else "ncbiRefSeqSelect",
-                )
-            )
+            transcript = term.startswith(("NM_", "NR_"))
+            task = optional_mane() if build == "hg38" else None
+
+            def candidates():
+                for track in ("ncbiRefSeqSelect", "ncbiRefSeq"):
+                    rows = reference.table(build, track)
+                    reference.progress.get()("search")
+                    for line in rows:
+                        if term in line:
+                            yield line.split("\t")
+                    if hits:
+                        break
+
+            rows = candidates()
             hits = []
             suggestions = set()
             for row in rows:
@@ -672,18 +828,32 @@ def add_ref(x: dict):
                     },
                     status_code=409,
                 )
-            if len(hits) != 1:
-                raise ValueError(
-                    "No unique match. Specify a versioned RefSeq transcript."
-                )
-            annotation = None
-            if build == "hg38":
+            hits = list({(row[1], row[2], row[4], row[5]): row for row in hits}.values())
+            annotations = {}
+            if task:
                 try:
-                    annotation = reference.mane().get(hits[0][1])
+                    annotations = task.result(timeout=3)
                 except Exception:
-                    # The optional MANE badge must not block a pinned UCSC RefSeq.
                     pass
-            a = reference.sequence(build, hits[0], annotation)
+            preferred = [row for row in hits if row[1] in annotations]
+            if not transcript and len(preferred) == 1:
+                hits = preferred
+            if len(hits) != 1:
+                return JSONResponse(
+                    {
+                        "detail": "Choose a transcript",
+                        "suggestions": [
+                            dict(gene=row[12], tx=row[1], chrom=row[2], mane=row[1] in annotations)
+                            for row in hits[:15]
+                        ],
+                    },
+                    status_code=409,
+                )
+            a = reference.sequence(build, hits[0])
+            reference.progress.get()("validate")
+            annotation = annotations.get(hits[0][1])
+            if annotation:
+                a.update(mane=True, protein=annotation.get("RefSeq_prot", ""))
         except ValueError:
             raise
         except Exception:
@@ -694,6 +864,7 @@ def add_ref(x: dict):
             private_refs.setdefault(workspace.get(), {})[r.key] = r
         else:
             if x.get("save"):
+                reference.progress.get()("save")
                 reference.save(a)
             refs[r.key] = r
         mapped.cache_clear()

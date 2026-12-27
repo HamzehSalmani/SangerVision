@@ -4,6 +4,9 @@ from pathlib import Path
 import json
 import os, shutil, struct, subprocess, plistlib, sys, tempfile, zipfile
 
+from macos import compile_launcher, document_types
+from refresh_mac import version_assets
+
 root = Path(__file__).resolve().parent.parent
 os.chdir(root)
 release = json.loads(Path("packaging/release.json").read_text())
@@ -14,11 +17,17 @@ if release["email"]:
     about += "Email: " + release["email"] + "\n"
 guide = about + "\n" + Path("packaging/USER.txt").read_text()
 subprocess.run(["npm", "run", "build"], check=True)
-out = root.parent / "Installers"
-out.mkdir(exist_ok=True)
-cache = Path("/private/tmp/sv-distrib")
-stage = Path(tempfile.mkdtemp(dir=cache))
+out = Path(os.environ.get("VISION_BUILD_OUTPUT", root.parent / "Installers"))
+out.mkdir(parents=True, exist_ok=True)
+windows_runtime = Path(os.environ["VISION_WINDOWS_RUNTIME"])
+for name in ("python.exe", "pythonw.exe", "Lib/site-packages/numpy.libs"):
+    if not (windows_runtime / name).exists():
+        raise FileNotFoundError(windows_runtime / name)
+stage = Path(tempfile.mkdtemp(prefix="sv-distrib-"))
 print(stage, flush=True)
+art = stage / "art"
+art.mkdir()
+subprocess.run(["swift", "packaging/Brand.swift", str(art)], check=True)
 app = stage / "SangerVision.app"
 contents = app / "Contents"
 mac = contents / "Resources"
@@ -44,12 +53,12 @@ for key, n in [
     (b"ic09", 512),
     (b"ic10", 1024),
 ]:
-    png = (cache / f"{n}.png").read_bytes()
+    png = (art / f"{n}.png").read_bytes()
     chunks.append(key + struct.pack(">I", len(png) + 8) + png)
 icons = b"".join(chunks)
 (mac / "Vision.icns").write_bytes(b"icns" + struct.pack(">I", len(icons) + 8) + icons)
 (contents / "MacOS").mkdir()
-shutil.copy(cache / "SangerVision", contents / "MacOS/SangerVision")
+compile_launcher(root / "packaging/main.m", contents / "MacOS/SangerVision")
 (contents / "Info.plist").write_bytes(
     plistlib.dumps(
         dict(
@@ -62,11 +71,12 @@ shutil.copy(cache / "SangerVision", contents / "MacOS/SangerVision")
             NSHumanReadableCopyright=f"Developed by {developer} · {release['github']}",
             CFBundleVersion=release["build"],
             LSUIElement=True,
+            **document_types(),
         )
     )
 )
 ref_names = sorted(p.name for p in Path("refs").glob("hg38_NM_*.json.gz"))
-assert len(ref_names) == 18
+assert len(ref_names) >= 18
 for dest in (mac, win):
     module = dest / "vision"
     module.mkdir()
@@ -75,6 +85,7 @@ for dest in (mac, win):
     for document in ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"):
         shutil.copy(document, module)
     shutil.copy("packaging/start.py", module)
+    shutil.copy("packaging/release.json", module)
     (module / "USER.txt").write_text(guide, encoding="utf-8")
     for directory in ["static", "refs", "licenses"]:
         (module / directory).mkdir()
@@ -84,6 +95,7 @@ for dest in (mac, win):
         p.name for p in Path("static").glob("*.woff*")
     ]:
         shutil.copy(Path("static") / name, module / "static")
+    version_assets(module / "static/index.html")
     for name in (
         "react",
         "react-dom",
@@ -121,21 +133,9 @@ for dest in (mac, win):
             dirs_exist_ok=True,
         )
     else:
-        source = next((cache / "win").glob("cpython-*"))
-        for folder in ["DLLs", "Lib", "tcl"]:
-            shutil.copytree(source / folder, runtime / folder, ignore=ignore)
-        for f in source.iterdir():
-            if f.suffix in (".dll", ".exe", ".txt"):
-                shutil.copy(f, runtime)
-        shutil.copytree(
-            cache / "site",
-            runtime / "Lib/site-packages",
-            ignore=ignore,
-            dirs_exist_ok=True,
-        )
-        assert (runtime / "Lib/site-packages/numpy.libs").is_dir()
+        shutil.copytree(windows_runtime, runtime, ignore=ignore)
         sizes = [16, 32, 64, 128, 256]
-        images = [(cache / f"{n}.png").read_bytes() for n in sizes]
+        images = [(art / f"{n}.png").read_bytes() for n in sizes]
         pos = 6 + 16 * len(sizes)
         buff = struct.pack("<HHH", 0, 1, len(sizes))
         for n, b in zip(sizes, images):
@@ -166,10 +166,16 @@ for dest in [app, win.parent]:
         if dest == app
         else "SangerVision-Windows-x64.zip"
     )
-    with zipfile.ZipFile(out / name, "w", zipfile.ZIP_DEFLATED, compresslevel=4) as z:
-        for f in dest.rglob("*"):
-            if f.is_file():
-                z.write(f, f.relative_to(stage if dest == app else dest))
+    if dest == app:
+        subprocess.run(
+            ["ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", str(app), str(out / name)],
+            check=True,
+        )
+    else:
+        with zipfile.ZipFile(out / name, "w", zipfile.ZIP_DEFLATED, compresslevel=4) as z:
+            for f in dest.rglob("*"):
+                if f.is_file():
+                    z.write(f, f.relative_to(dest))
     with zipfile.ZipFile(out / name) as z:
         assert z.testzip() == None
     print(name, (out / name).stat().st_size, flush=True)

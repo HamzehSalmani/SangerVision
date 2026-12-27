@@ -49,7 +49,7 @@ const assert = require("node:assert/strict");
     }
     await p.setViewportSize({ width: 1450, height: 900 });
     await p.reload();
-    await q(".dropArea").waitFor();
+    await q(".navOpen").waitFor();
     assert.equal(await title.count(), 0);
     const fs = require("node:fs"),
       z = require("node:zlib"),
@@ -93,7 +93,7 @@ const assert = require("node:assert/strict");
     await p.keyboard.press("Escape");
     await title.waitFor({ state: "detached" });
     await p.reload();
-    await q(".dropArea").waitFor();
+    await q(".navOpen").waitFor();
     assert.equal(await title.count(), 0);
     await q(".replayTour").click();
     await q(".skipTour").click();
@@ -124,7 +124,7 @@ const assert = require("node:assert/strict");
         release.email ? 1 : 0,
       );
       await p.keyboard.press("Escape");
-      await p.locator('[title="فارسی / English"]').click();
+      await p.locator('.languageSwitch button[aria-pressed="false"]').click();
     }
     console.log("About dialog OK");
     assert.deepEqual(errors, []);

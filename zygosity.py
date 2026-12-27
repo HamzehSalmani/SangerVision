@@ -72,6 +72,7 @@ def signal_at(d, reverse, i):
         ratio=ratio,
         primary=centered(top) and top[1] == c,
         peak=centered(minor) and top[1] == c,
+        centeredPair=centered(top) and centered(minor),
     )
     return info
 
@@ -130,7 +131,7 @@ def single_base(ref, alt, peak, evidence, single):
     return "noise"
 
 
-def site_evidence(cols, offset, side, m, alt, row, single, het_limit):
+def site_evidence(cols, offset, side, m, alt, row, single, het_limit, *, review=False):
     col = cols[offset]
     peak = col[side]
     state = single_base(col["base"], alt, peak, row, single)
@@ -156,7 +157,30 @@ def site_evidence(cols, offset, side, m, alt, row, single, het_limit):
             row["reason"] = "gap"
             return "missing"
         around.append(neighbor)
-    if not all(clean(x) for x in around):
+    if review:
+        # Only relax the neighboring-base veto, never the central signal checks.
+        if (
+            state not in ("alt", "both")
+            or peak["q"] < 20
+            or row.get("background", 1) >= LOW
+            or not all(any(clean(x) for x in half) for half in (around[:2], around[2:]))
+            or not all(
+                x["height"]
+                and x["primary"]
+                and x["q"] >= 10
+                and x["ratio"] < REVIEW_RATIO
+                for x in around
+            )
+            or (
+                state == "both"
+                and (
+                    peak["shift"] > 1
+                    or peak["height"][1][1] < 0.20 * row["medianHeight"]
+                )
+            )
+        ):
+            return "noise"
+    elif not all(clean(x) for x in around):
         row["reason"] = "flanks"
         return "noise"
     if not stable_heights([peak, *around]):
@@ -205,6 +229,17 @@ def junction(ref, edit, d, m, evidence):
     if "".join(x["b"] for x in peaks) != expected:
         return "other"
     evidence["q"] = min(x["q"] for x in peaks)
+    if (
+        not alt
+        and end > start
+        and evidence["q"] >= 25
+        and all(
+            x["height"] and x["height"][0][0] == x["b"] and x["ratio"] < 0.35
+            for x in peaks
+        )
+        and stable_heights(peaks)
+    ):
+        evidence["dominantDeletion"] = True
     return "alt" if all(clean(x) for x in peaks) and stable_heights(peaks) else "noise"
 
 
@@ -295,6 +330,41 @@ def paired_pattern(cols, offset, pairs, rows, ref, alt, limit):
     return checked
 
 
+def dominant_review(cols, offset, pairs, rows, ref, alt):
+    """Review-only rescue of clean centers with minor flank artifacts."""
+    centers = []
+    for (side, _, mapping, _), row in zip(pairs, rows):
+        if row.get("reason") not in (None, "flanks", "secondary"):
+            return None
+        peak = cols[offset][side]
+        if not peak or not peak["primary"] or peak["q"] < 25 or peak["ratio"] >= LOW:
+            return None
+        around = []
+        for j in (-2, -1, 1, 2):
+            if not 0 <= offset + j < len(cols):
+                return None
+            x = cols[offset + j][side]
+            if (
+                not x
+                or x["i"] != peak["i"] + j * (-1 if mapping["rev"] else 1)
+                or not x["primary"]
+                or x["q"] < 20
+                or x["ratio"] >= LOW
+            ):
+                return None
+            around.append(x)
+        if not stable_heights([peak, *around]):
+            return None
+        centers.append(peak)
+    # Never dismiss a reproducible secondary peak or infer HOM from one noisy center.
+    if not any(clean(x) for x in centers) or len({x["b"] for x in centers}) != 1:
+        return None
+    base = centers[0]["b"]
+    if base != (alt or ref):
+        return None
+    return "ref" if base == ref else "alt"
+
+
 def assess(ref, v, cols, pairs, mode, *, site=False, het_limit=HET_DEFAULT):
     """Interpret a finding, or evaluate a selected reference column without creating a finding."""
     p, r, alt = v["p"], v["r"], v["alt"]
@@ -347,6 +417,79 @@ def assess(ref, v, cols, pairs, mode, *, site=False, het_limit=HET_DEFAULT):
         row["state"] = state
         rows.append(row)
 
+    if (
+        single
+        and eligible
+        and not reason
+        and support
+        and support.get("one", {}).get("extended")
+    ):
+        return dict(
+            call="Compatible HET",
+            agreement="single",
+            reads=rows,
+            reason="pairRequired",
+            dropout=False,
+        )
+    if (
+        single
+        and eligible
+        and not reason
+        and not support
+        and not v.get("overlapMixed")
+        and rows[0].get("dominantDeletion")
+    ):
+        return dict(
+            call="Possible HOM",
+            agreement="single",
+            reads=[dict(rows[0], state="alt")],
+            reason="pairRequired",
+            dropout=True,
+        )
+    # A base caller may choose the lower of two well-centered peaks.
+    # This is a review flag, never an accepted call or a somatic genotype.
+    if (
+        single
+        and snv
+        and eligible
+        and not reason
+        and not support
+        and rows[0].get("reason") in ("quality", "primary")
+    ):
+        pk = cols[offset]["one"]
+        row = rows[0]
+        if (
+            pk
+            and pk.get("centeredPair")
+            and pk["b"] == alt
+            and pk["minor"] == alt
+            and pk["height"][0][0] == ref.s[p]
+            and pk["q"] >= 12
+            and row.get("peakRatio", 0) >= max(0.5, het_limit or 0)
+            and pk["shift"] <= 1
+            and min(pk["widths"]) >= 2
+            and max(pk["widths"]) <= 2 * min(pk["widths"])
+            and pk["height"][2][1] < LOW * pk["height"][0][1]
+            and row.get("noiseLimit", 1) < 0.20
+            and pk["height"][1][1] >= 0.25 * row["medianHeight"]
+            and 2 <= offset < len(cols) - 2
+        ):
+            neighbors = [cols[offset + j]["one"] for j in (-2, -1, 1, 2)]
+            if all(
+                x
+                and x["primary"]
+                and x["q"] >= 15
+                and x["ratio"] < LOW
+                and x["i"] == pk["i"] + j * (-1 if pairs[0][2]["rev"] else 1)
+                for j, x in zip((-2, -1, 1, 2), neighbors)
+            ) and stable_heights([pk, *neighbors]):
+                return dict(
+                    call="Compatible HET",
+                    agreement="single",
+                    reads=[dict(row, state="both")],
+                    reason=row["reason"],
+                    dropout=False,
+                )
     states = [x["state"] for x in rows]
     if single:
         agreement = "single"
@@ -360,6 +503,39 @@ def assess(ref, v, cols, pairs, mode, *, site=False, het_limit=HET_DEFAULT):
         reason = reason or "conflict"
     else:
         agreement = "concordant"
+    if (
+        eligible
+        and snv
+        and not reason
+        and not support
+        and alt != ref.s[p]
+        and any(row.get("reason") == "flanks" for row in rows)
+        and all(row.get("reason") in (None, "flanks") for row in rows)
+    ):
+        checked = []
+        for original, (side, _, m, _) in zip(rows, pairs):
+            row = dict(direction=original["direction"])
+            state = site_evidence(
+                cols, offset, side, m, alt, row, single, het_limit, review=True
+            )
+            if state not in ("both", "alt"):
+                break
+            if original.get("reason"):
+                row["reason"] = "flanks"
+            checked.append(dict(row, state=state))
+        if len(checked) == len(rows) and len({row["state"] for row in checked}) == 1:
+            mixed = checked[0]["state"] == "both"
+            return dict(
+                call="Possible HET" if mixed else "Possible HOM",
+                agreement="single"
+                if single
+                else "pairedReview"
+                if mixed
+                else "dominantReview",
+                reads=checked,
+                reason="flanks",
+                dropout=not mixed,
+            )
     if (
         eligible
         and snv
@@ -394,6 +570,22 @@ def assess(ref, v, cols, pairs, mode, *, site=False, het_limit=HET_DEFAULT):
             for (side, *_), row in zip(pairs, rows)
         ):
             agreement = "channelsOnly"
+    if (
+        eligible
+        and not reason
+        and (site or snv)
+        and not support
+        and (agreement == "insufficient" or (single and states == ["noise"]))
+    ):
+        dominant = dominant_review(cols, offset, pairs, rows, ref.s[p], alt)
+        if dominant:
+            return dict(
+                call="Possible HOM REF" if dominant == "ref" else "Possible HOM",
+                agreement="single" if single else "dominantReview",
+                reads=[dict(row, state=dominant) for row in rows],
+                reason=next(row["reason"] for row in rows if row.get("reason")),
+                dropout=True,
+            )
     if not reason:
         if single and not (site or snv):
             reason = "pairRequired"

@@ -24,7 +24,7 @@ const { chromium } = require("playwright");
     };
     await p.addInitScript(() => localStorage.setItem("sv-tour-v1", "done"));
     await p.goto("http://127.0.0.1:" + (process.env.PORT || 8741));
-    await p.locator(".dropArea").waitFor();
+    await p.locator(".navOpen").waitFor();
     if (!process.env.PORT) {
       console.log("empty start OK");
       return;
@@ -47,7 +47,7 @@ const { chromium } = require("playwright");
     await p.getByText("p.(Gly12Asp)", { exact: true }).first().waitFor();
     console.log("KRAS ok");
     await p.locator(".trace svg").click({ position: { x: 112, y: 100 } });
-    await p.locator('[title="فارسی / English"]').click();
+    await p.locator('.languageSwitch button[aria-pressed="false"]').click();
     await p.locator("[title=Theme]").click();
     await p.screenshot({
       mask: [p.locator(".filename")],

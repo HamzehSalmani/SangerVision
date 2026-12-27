@@ -19,7 +19,7 @@
 .plotScroll {
   overflow: hidden;
   min-height: 0;
-  flex: 0 1 auto;
+  flex: 1 1 0;
   border-radius: 12px;
   overscroll-behavior: contain;
 }
@@ -47,184 +47,94 @@
   inset: 0;
   height: 100%;
 }
-.analysisSplit:has(.customHeight) .plotScroll,
-.analysisSplit.collapsed .plotScroll {
-  flex: 1 1 0;
-}
-.analysisSplit.expanded .plotScroll {
-  position: absolute;
-  inset: 0;
-  visibility: hidden;
-}
-.analysisSplit.collapsed {
-  gap: 10px;
-}
-.divider {
-  height: 16px;
-  flex: none;
-  cursor: row-resize;
-  touch-action: none;
-  user-select: none;
-  display: grid;
-  place-items: center;
-  border-radius: 5px;
-}
-.divider span {
-  background: var(--muted);
-  opacity: 0.48;
-  height: 4px;
-  width: 50px;
-  border-radius: 6px;
-}
-.divider:is(:hover, :active, :focus-visible) span {
-  background: var(--teal);
-  opacity: 1;
-  width: 72px;
-}
-.findings {
-  flex: 1 0 clamp(166px, 21dvh, 212px);
-  min-height: 0;
+.suggestedVariants {
   display: flex;
   flex-direction: column;
-  container-type: inline-size;
+  flex: 1 0 190px;
+  min-height: 0;
+  gap: 8px;
+  padding: 10px;
 }
-.findings.customHeight {
-  flex: 0 0 clamp(150px, var(--results-height), max(150px, 100% - 180px));
+.variantsHeading {
+  display: flex;
+  align-items: center;
+  gap: 5px;
 }
-.findings.collapsed {
-  flex: 0 0 auto;
+.suggestedVariants h3 {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
 }
-.findings.expanded {
-  flex: 1 1 0;
+.variantsHeading > .icon {
+  width: 28px;
+  height: 28px;
 }
-#results-content {
+.suggestedVariants h3 svg {
+  color: var(--teal);
+  flex-shrink: 0;
+}
+.suggestedVariants h3 .count {
+  margin-inline-start: auto;
+  font-weight: 500;
+}
+.explorer .suggestedVariants select {
+  margin: 0;
+  padding: 5px 8px;
+  max-width: 100%;
+}
+.variantList {
+  flex: 1;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  flex: 1;
+  padding: 2px;
 }
-#results-content .scroll {
-  height: 100%;
-  scroll-padding-top: 36px;
-}
-.resultBar,
-.resultTabs,
-.resultButtons {
-  display: flex;
-  align-items: center;
-}
-.resultBar {
-  flex: none;
-  gap: 8px;
-  padding: 0 10px;
-  border-bottom: 1px solid var(--line);
-}
-.collapsed .resultBar {
-  border-bottom: none;
-}
-.resultBar button {
-  background: transparent;
-  border: 0;
-  color: var(--muted);
-  padding: 0;
-}
-.resultTabs {
-  margin-inline-end: auto;
-  gap: 3px;
-}
-.resultTabs button {
-  height: 44px;
-  position: relative;
-  padding: 0 9px;
-  font-size: 13px;
-  gap: 5px;
-  border-radius: 5px;
-}
-.resultTabs button[aria-selected="true"] {
-  color: var(--teal);
-  font-weight: 600;
-}
-.resultTabs button[aria-selected="true"]::after {
-  position: absolute;
-  content: "";
-  inset: auto 5px -1px;
-  height: 3px;
-  border-radius: 4px 4px 0 0;
-  background: var(--teal);
-}
-.resultTabs bdi {
-  background: var(--soft);
-  padding: 1px 6px;
-  border-radius: 6px;
-  font-size: 11px;
-  line-height: 1.65;
-}
-.resultTabs [aria-selected="true"] bdi {
-  background: var(--tint);
-}
-.resultBar select {
-  padding: 4px 6px;
-  font-size: 12px;
-  min-height: 30px;
-  max-width: 112px;
-}
-.resultButtons {
-  gap: 2px;
-  padding-inline-start: 6px;
-  border-inline-start: 1px solid var(--line);
-}
-.resultBar .icon {
-  width: 32px;
-  height: 32px;
-}
-.resultBar button:focus-visible {
-  outline-offset: -2px;
-}
-.findings table {
-  table-layout: fixed;
-  white-space: normal;
-}
-.findings :is(td, th) {
+.variantRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 4px;
+  width: 100%;
+  margin-bottom: 5px;
   padding: 7px 9px;
-  overflow-wrap: anywhere;
-}
-.findings th {
-  z-index: 1;
-}
-.findings th:nth-child(1) {
-  width: 8%;
-}
-.findings th:nth-child(2) {
-  width: 25%;
-}
-.findings th:nth-child(3) {
-  width: 20%;
-}
-.findings th:nth-child(4) {
-  width: 16%;
-}
-.findings th:nth-child(6) {
-  width: 16%;
-}
-.findings td .plain {
-  max-width: 100%;
+  background: var(--soft);
+  border-color: transparent;
+  text-align: start;
   white-space: normal;
-  text-align: left;
   overflow-wrap: anywhere;
-  justify-content: flex-start;
 }
-.findings td:first-child {
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
+.variantRow[aria-current="true"] {
+  background: var(--tint);
+  border-color: var(--teal);
 }
-.findings tr.now td:first-child {
-  box-shadow: inset 3px 0 var(--teal);
-  color: var(--teal);
+.variantHeadline,
+.variantState {
+  display: flex;
+  gap: 5px;
+  align-items: baseline;
+}
+.variantHeadline {
+  justify-content: space-between;
+  width: 100%;
   font-weight: 600;
+  font-size: 13px;
 }
-.findings .pill {
-  display: inline-block;
-  text-align: center;
+.variantState {
+  flex-wrap: wrap;
+}
+.variantRow small {
+  color: var(--muted);
+}
+.variantRow .variantRegion {
+  color: var(--ink);
+  font-weight: 500;
+}
+.variantState .Artifact {
+  background: color-mix(in srgb, var(--warn) 12%, var(--card));
+  color: var(--warn);
 }
 .resultMetrics {
   margin: 0;
@@ -251,164 +161,13 @@
 .resultMetrics[dir="rtl"] dd {
   text-align: right;
 }
-.findings .pad {
+.coverageDetails {
   overflow-wrap: anywhere;
   font-size: 13px;
 }
-.findings .pad > button {
+.coverageDetails > button {
   margin: 4px;
   white-space: normal;
-}
-.reviewRow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  padding: 9px 0;
-  border-bottom: 1px solid var(--line);
-}
-.reviewRow small {
-  margin-inline-start: auto;
-}
-.reviewRow p {
-  flex-basis: 100%;
-  white-space: pre-wrap;
-}
-@container (max-width: 730px) {
-  .resultTabs button {
-    padding: 0 6px;
-    gap: 4px;
-    font-size: 12px;
-  }
-  .resultBar {
-    gap: 5px;
-    padding: 0 7px;
-  }
-  .findings :is(td, th) {
-    padding: 6px;
-  }
-}
-@container (max-width: 635px) {
-  .resultTabs svg {
-    display: none;
-  }
-  .resultTabs button {
-    padding: 0 4px;
-  }
-  .resultButtons {
-    gap: 0;
-    padding-inline-start: 2px;
-  }
-  .resultMetrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .findings :is(table, tbody) {
-    display: block;
-  }
-  .findings thead {
-    position: absolute;
-    clip-path: inset(50%);
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-  }
-  .findings tbody tr {
-    display: grid;
-    grid-template-columns: 42px minmax(0, 1.2fr) minmax(0, 1fr) auto;
-    grid-template-rows: auto auto;
-    align-items: center;
-    border-bottom: 1px solid var(--line);
-    padding: 5px 7px;
-    gap: 1px 5px;
-  }
-  .findings tbody tr.now {
-    box-shadow: inset 3px 0 var(--teal);
-  }
-  .findings tbody td {
-    border: none;
-    padding: 0;
-    min-width: 0;
-  }
-  .findings tr.now td:first-child {
-    box-shadow: none;
-  }
-  .findings td:first-child {
-    grid-row: 1/3;
-    text-align: center;
-  }
-  .findings td:nth-child(2) {
-    grid-column: 2;
-    grid-row: 1;
-  }
-  .findings td:nth-child(3) {
-    grid-column: 3;
-    grid-row: 1;
-    text-align: start;
-  }
-  .findings td:nth-child(4),
-  .findings td:nth-child(5) {
-    color: var(--muted);
-    font-size: 11px;
-  }
-  .findings td:nth-child(4) {
-    padding-left: 3px;
-  }
-  .findings td:nth-child(6) {
-    grid-column: 4;
-    grid-row: 1/3;
-  }
-  .findings td .plain {
-    padding: 2px;
-  }
-}
-@container (max-width: 520px) {
-  .resultBar {
-    flex-wrap: wrap;
-    gap: 0 5px;
-    padding: 0 6px;
-  }
-  .resultTabs {
-    flex: 1 0 100%;
-    justify-content: space-between;
-    gap: 0;
-  }
-  .resultTabs button {
-    height: 36px;
-  }
-  .resultButtons {
-    margin-inline-start: auto;
-    border: 0;
-  }
-  .resultBar select {
-    max-width: none;
-    padding: 2px 6px;
-    min-height: 26px;
-  }
-}
-@container (max-width: 400px) {
-  .resultTabs button {
-    font-size: 11.5px;
-    gap: 3px;
-    padding: 0 2px;
-  }
-  .resultTabs bdi {
-    padding-inline: 3px;
-    font-size: 10px;
-  }
-  .findings tbody tr {
-    grid-template-columns: 30px minmax(0, 1fr) auto;
-  }
-  .findings td:nth-child(3) {
-    grid-column: 2/4;
-    grid-row: 2;
-  }
-  .findings td:nth-child(6) {
-    grid-column: 3;
-    grid-row: 1;
-  }
-  .findings td:first-child {
-    grid-row: 1/4;
-  }
 }
 @media (max-height: 860px) {
   .analysisMain {

@@ -47,3 +47,32 @@ export function reverseComplement(sequence) {
     .map((base) => ({ A: "T", T: "A", C: "G", G: "C" })[base] ?? base)
     .join("");
 }
+
+export function regionLabel(column, t) {
+  if (!column) return "";
+  if (column.region === "Intron")
+    return t("Intron ", "اینترون ") + (column.e ?? "");
+  if (column.region === "Exon") {
+    const exon = t("Exon ", "اگزون ") + (column.e ?? "");
+    // Keep the numeral, prime and UTR abbreviation together in RTL labels.
+    return column.utr ? exon + " · \u2066" + column.utr + "\u2069" : exon;
+  }
+  if (column.flankSide === "upstream" || column.flank?.startsWith("-"))
+    return t("Upstream of transcript", "بالادست رونوشت");
+  if (column.flankSide === "downstream" || column.flank?.startsWith("*"))
+    return t("Downstream of transcript", "پایین‌دست رونوشت");
+  return "";
+}
+
+export function regionColor(column) {
+  if (column?.utr) return "var(--sv-utr)";
+  if (column?.region === "Exon") return "var(--sv-exon)";
+  if (column?.region === "Intron") return "var(--sv-intron)";
+  return "var(--sv-flank)";
+}
+
+export function peakPosition(column, ref, variant?) {
+  if (!column) return "";
+  const allele = variant?.c || variant?.g;
+  return allele?.split(":").at(-1) || coordinate(column, ref);
+}

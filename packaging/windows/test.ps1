@@ -20,15 +20,23 @@ function Test-Installed {
     if ($shortcut.TargetPath -ne "$app\python\pythonw.exe" -or $shortcut.WorkingDirectory -ne $app) { throw 'Bad shortcut' }
     $proc = Start-Process -FilePath $shortcut.TargetPath -ArgumentList $shortcut.Arguments -WorkingDirectory $shortcut.WorkingDirectory -PassThru
     try {
+        $base = 'http://127.0.0.1:8766'
+        $release = Get-Content ../release.json -Raw | ConvertFrom-Json
+        $pageReady = $false
         for ($i=0;$i -lt 35;$i++) {
             if ($proc.HasExited) { throw 'App stopped' }
             try {
-                $response = Invoke-WebRequest 'http://127.0.0.1:8766/' -TimeoutSec 2
-                if ($response.Content -match 'SangerVision') { return }
+                $response = Invoke-WebRequest "$base/" -TimeoutSec 2
+                if ($response.Content -match 'SangerVision') { $pageReady = $true; break }
             } catch {}
             Start-Sleep 1
         }
-        throw 'Local workspace did not load'
+        if (!$pageReady) { throw 'Local workspace did not load' }
+        $ready = Invoke-WebRequest "$base/desktop-ready" -TimeoutSec 2
+        if (($ready.Headers['X-SangerVision-Build'] -join '') -ne $release.build) { throw 'Installed build mismatch' }
+        $servedApp = Join-Path $env:RUNNER_TEMP 'sangervision-app.js'
+        Invoke-WebRequest "$base/static/app.js" -OutFile $servedApp
+        if ((Get-FileHash $servedApp).Hash -ne (Get-FileHash source/App/vision/static/app.js).Hash) { throw 'Installed interface mismatch' }
     } finally {
         if (!$proc.HasExited) { Stop-Process -Id $proc.Id; $proc.WaitForExit() }
     }

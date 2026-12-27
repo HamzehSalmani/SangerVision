@@ -68,7 +68,7 @@ def test_insufficient_or_discordant(alt, n):
         trace(alt, n, True, quality=4),
     ):
         v = calls(d, mate)[0]
-        if mate is None and n == 1:
+        if mate is None and (n == 1 or not alt):
             assert v["zygosity"]["call"] == "Possible HOM"
         else:
             assert v["zygosity"]["call"] == "Indeterminate"
@@ -423,3 +423,48 @@ def test_broad_minor_needs_a_clear_opposite_peak():
             assert z["call"] == "Compatible HET" and z["reason"] == "broad"
         else:
             assert z["call"] == "Indeterminate" and z["agreement"] == "channelsOnly"
+
+
+def test_dominant_review_requires_consistent_clean_evidence():
+    d = trace()
+    j = 74
+    channel = next(b for b in "ACGT" if b != d["s"][j])
+    d["t"][channel][d["x"][j] - 1 : d["x"][j] + 2] = [50, 90, 50]
+    v = calls(d)[0]
+    assert v["zygosity"]["call"] == "Possible HOM" and v["status"] == "Review"
+    assert v["zygosity"]["reason"] == "flanks"
+    assert calls(d, trace("A", reverse=True))[0]["zygosity"]["call"] == "Indeterminate"
+    d["q"][j] = 5
+    assert calls(d)[0]["zygosity"]["call"] == "Indeterminate"
+    d = trace(secondary=("A", 90))
+    mate = trace(reverse=True)
+    z = calls(d, mate)[0]["zygosity"]
+    assert z["agreement"] == "dominantReview" and z["call"] == "Possible HOM"
+    assert calls(d, mate, mode="Somatic")[0]["zygosity"]["call"] == "Not assessed"
+    mate = trace(reverse=True, secondary=("A", 90))
+    assert calls(d, mate)[0]["zygosity"]["call"] == "Indeterminate"
+
+
+@pytest.mark.parametrize("reverse", [True, False])
+@pytest.mark.parametrize("mixed", [True, False])
+def test_clear_snv_with_one_poor_neighbor(reverse, mixed):
+    def make(rev):
+        d = trace(
+            "A" if mixed else "T", reverse=rev, secondary=("T", 600) if mixed else None
+        )
+        i = len(d["s"]) - 76 if rev else 75
+        d["q"][i + 1] = 12
+        return d
+
+    for mate in (None, make(not reverse)):
+        v = calls(make(reverse), mate)[0]
+        assert v["status"] == "Review"
+        assert v["zygosity"]["call"] == ("Possible HET" if mixed else "Possible HOM")
+        assert v["zygosity"]["reason"] == "flanks"
+    d = make(reverse)
+    assert (
+        calls(d, trace("A", reverse=not reverse))[0]["zygosity"]["call"]
+        == "Indeterminate"
+    )
+    if mixed:
+        assert calls(d, threshold=0.65)[0]["zygosity"]["call"] == "Indeterminate"

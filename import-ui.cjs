@@ -204,7 +204,7 @@ const assert = require("node:assert/strict");
       await route.continue();
     });
     await p.reload();
-    await q(".dropArea").waitFor();
+    await q(".navOpen").waitFor();
     await input.setInputFiles(f);
     await gene.fill("HBB");
     await q(".refFetch button").click();

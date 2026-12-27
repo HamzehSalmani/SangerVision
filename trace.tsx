@@ -1,9 +1,39 @@
-import { qColor, readScores } from "./quality";
-import { coordinate } from "./coordinates";
+import { qColor } from "./quality";
+import { regionColor, regionLabel } from "./coordinates";
 import React, { useRef, useState, useEffect } from "react";
+import { PeakTooltip } from "./peak-tooltip";
 export const bases = ["A", "C", "G", "T"];
 export const color = (b) => "var(--" + (bases.includes(b) ? b : "ink") + ")";
 const comp = { A: "T", C: "G", G: "C", T: "A" };
+
+export function DifferenceMark({
+  x,
+  y,
+  size,
+}: {
+  x: number;
+  y: number;
+  size: number;
+}) {
+  return (
+    <text
+      data-difference-mark=""
+      aria-hidden="true"
+      pointerEvents="none"
+      x={x}
+      y={y}
+      textAnchor="middle"
+      dominantBaseline="central"
+      fill="var(--diffInk)"
+      fontFamily="system-ui, sans-serif"
+      fontWeight="700"
+      fontSize={size}
+    >
+      ≠
+    </text>
+  );
+}
+
 export function Trace({
   record,
   corrections = {},
@@ -23,7 +53,10 @@ export function Trace({
   pan,
 }) {
   const ref = useRef(null),
-    [{ w, h }, measure] = useState({ w: 820, h: record.other ? 364 : 310 }),
+    [{ w, h: measuredHeight }, measure] = useState({
+      w: 820,
+      h: record.other ? 364 : 310,
+    }),
     drag = useRef(null);
   useEffect(() => {
     const ro = new ResizeObserver(([entry]) => {
@@ -36,13 +69,32 @@ export function Trace({
     return () => ro.disconnect();
   }, []);
   const { cols, d, other, rev, rev2 } = record;
-  const [hover, Hover] = useState(null);
+  const [hover, Hover] = useState<{
+    index: number;
+    plot: SVGSVGElement;
+  } | null>(null);
   const wheel = useRef({ pixels: 0, time: 0 });
   const n = Math.min(count, cols.length),
     view = cols.slice(first, first + n),
     gutter = 60,
     step = (w - gutter - 10) / n,
     x = (i) => gutter + (i + 0.5) * step;
+  const regionHeight = record.ref ? 25 : 0;
+  const h = measuredHeight - regionHeight;
+  const t = (en, ir) => (fa ? ir : en);
+  const regions = [];
+  if (record.ref) {
+    view.forEach((column, j) => {
+      const label = regionLabel(column, t);
+      const previous = regions.at(-1);
+      if (!label) return;
+      if (previous?.label === label && previous.end === j) {
+        previous.end += 1;
+        return;
+      }
+      regions.push({ label, color: regionColor(column), start: j, end: j + 1 });
+    });
+  }
   const different = (c, q) =>
     !!record.ref &&
     bases.includes(c.base) &&
@@ -110,8 +162,6 @@ export function Trace({
             height={18}
             rx={Math.min(4, width / 4)}
             fill="var(--diffBg)"
-            stroke="var(--diffEdge)"
-            strokeWidth={step < 5 ? 0 : 1}
           />
         )}
         {step >= 8 && (
@@ -298,6 +348,15 @@ export function Trace({
     );
   }
 
+  const hovered =
+    hover && hover.index >= first && hover.index < first + n
+      ? cols[hover.index]
+      : null;
+  const hoveredVariant =
+    hovered &&
+    record.variants.find(
+      (variant) => variant.p === hovered.p && variant.alt != null,
+    );
   return (
     <div
       ref={ref}
@@ -307,7 +366,7 @@ export function Trace({
       <svg
         id="diagram"
         xmlns="http://www.w3.org/2000/svg"
-        viewBox={"0 0 " + w + " " + h}
+        viewBox={"0 0 " + w + " " + measuredHeight}
         width="100%"
         role="img"
         aria-label="Chromatogram"
@@ -326,11 +385,6 @@ export function Trace({
           if (plotX(e) < 0) return;
           select(mid(e));
           showInspector();
-          requestAnimationFrame(() =>
-            document
-              .getElementById("alternate")
-              ?.focus({ preventScroll: true }),
-          );
         }}
         onPointerDown={(e) => {
           if (e.button !== 0 || drag.current || plotX(e) < 0) return;
@@ -358,8 +412,14 @@ export function Trace({
         onPointerMove={(e) => {
           const a = drag.current;
           if (!a) {
-            if (e.pointerType === "mouse" && !pan)
-              Hover(plotX(e) < 0 ? null : mid(e));
+            if (e.pointerType === "mouse") {
+              const position = plotX(e);
+              Hover(
+                position < 0 || position >= step * n
+                  ? null
+                  : { index: mid(e), plot: e.currentTarget },
+              );
+            }
             return;
           }
           if (a.id !== e.pointerId) return;
@@ -389,105 +449,162 @@ export function Trace({
               ? "خوانش بدون هم‌ترازی با مرجع"
               : "Sample without reference alignment"
             : fa
-              ? "ردیف REF مرجع است. Sample خوانش فعال و Mate خوانش مقابل است. کادر کهربایی یعنی تفاوت باز با مرجع."
-              : "REF is the reference, Sample the active read and Mate the paired read. Amber frames mark base differences."}
+              ? "ردیف REF مرجع است. Sample خوانش فعال و Mate خوانش مقابل است. علامت نابرابری و زمینهٔ کهربایی اختلاف باز با مرجع را مشخص می‌کنند."
+              : "REF is the reference, Sample the active read and Mate the paired read. An unequal sign and amber shading mark base differences."}
         </desc>
-        <rect width={w} height={h} fill="var(--card)" />
-        <rect width={w} height="55" fill="var(--soft)" />
-        <line x1={gutter} x2={gutter} y1={0} y2={h} stroke="var(--line)" />
-        {record.ref ? (
-          tag("REF", 31, (fa ? "مرجع " : "Reference ") + record.ref.tx, true)
-        ) : (
-          <text x={(w + gutter) / 2} y="36" fontSize={11} fill="var(--muted)">
-            {fa ? "بدون هم‌ترازی با مرجع" : "No reference alignment"}
-          </text>
-        )}
-        {view.map((c, j) => (
-          <g key={c.p}>
-            <line
-              x1={x(j) - step / 2}
-              x2={x(j) - step / 2}
-              y1="18"
-              y2={h}
-              stroke="var(--line)"
-              opacity=".52"
-            />
-            {flagged.has(c.p) && (
-              <circle cx={x(j)} cy={60} r={3.2} fill="var(--warn)" />
-            )}
-            {c.hot && (
-              <rect
-                x={x(j) - step / 2}
-                width={step}
-                y="52"
-                height={3}
-                fill="#eaa54a"
-              />
-            )}
-            {j + first >= Math.min(index, end) &&
-              j + first <= Math.max(index, end) && (
-                <rect
-                  x={x(j) - step / 2}
-                  width={step}
-                  y="0"
-                  height={h}
-                  fill="#28bfa3"
-                  opacity=".18"
-                  stroke="#00a082"
-                />
-              )}
-            {(c.one?.i + 1) % Math.max(5, weight * 5) === 0 && (
-              <text x={x(j)} y="13" fontSize="10" fill="var(--muted)">
-                {c.one.i + 1}
-              </text>
-            )}
-            {record.ref &&
-              letter(
-                "ref",
-                j,
-                31,
-                c.base,
-                different(c, c.one) || different(c, c.two),
-              )}
-            {c.aa && Number(c.c) % 3 === 2 && step >= 13 && (
-              <text x={x(j)} y="47" fontSize="10" fill="var(--muted)">
-                {c.aa}
-                {c.cod}
-              </text>
-            )}
-          </g>
-        ))}
-        {track(d, rev, "one", 72)}
-        {other && track(other, rev2, "two", 90 + height)}
-      </svg>
-      {hover != null && hover >= first && hover < first + n && (
-        <div
-          className="hoverBand"
-          style={{
-            left: (100 * x(hover - first)) / w + "%",
-            width: (100 * step) / w + "%",
-          }}
-        >
-          <div
-            className="hoverLabel"
-            style={{
-              transform:
-                hover - first < 4
-                  ? "none"
-                  : hover - first > n - 5
-                    ? "translateX(-100%)"
-                    : "translateX(-50%)",
-            }}
+        {record.ref && (
+          <g
+            aria-label={t("Reference regions", "ناحیه‌های مرجع")}
+            className="svRegionTrack"
           >
-            {cols[hover].one && record.ref
-              ? "#" + (cols[hover].one.i + 1) + " · "
-              : ""}
-            {coordinate(cols[hover], record.ref)}
-            {cols[hover].utr && " · " + cols[hover].utr}
-            {cols[hover].flank && " · g." + cols[hover].g} ·{" "}
-            {readScores(record, cols[hover])}
-          </div>
-        </div>
+            <rect width={w} height={regionHeight} fill="var(--soft)" />
+            <text
+              direction={fa ? "rtl" : "ltr"}
+              x={gutter / 2}
+              y="16"
+              fontSize={11}
+              fill="var(--muted)"
+              fontFamily="Inter, Vazirmatn, sans-serif"
+            >
+              {t("Region", "ناحیه")}
+            </text>
+            {regions.map(({ label, color, start, end }) => {
+              const left = gutter + start * step;
+              const width = (end - start) * step;
+              return (
+                <g key={start} data-region={label}>
+                  <title>{label}</title>
+                  <rect
+                    x={left + 0.5}
+                    y="2"
+                    width={Math.max(1, width - 1)}
+                    height="20"
+                    rx="3"
+                    fill={color}
+                  />
+                  {width >= Math.max(43, label.length * 5.7) && (
+                    <text
+                      x={left + width / 2}
+                      y="16"
+                      fontSize="11"
+                      fill="var(--ink)"
+                      fontFamily="Inter, Vazirmatn, sans-serif"
+                    >
+                      {label}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+          </g>
+        )}
+        <g transform={`translate(0,${regionHeight})`}>
+          <rect width={w} height={h} fill="var(--card)" />
+          <rect width={w} height="55" fill="var(--soft)" />
+          <line x1={gutter} x2={gutter} y1={0} y2={h} stroke="var(--line)" />
+          {record.ref ? (
+            tag("REF", 31, (fa ? "مرجع " : "Reference ") + record.ref.tx, true)
+          ) : (
+            <text x={(w + gutter) / 2} y="36" fontSize={11} fill="var(--muted)">
+              {fa ? "بدون هم‌ترازی با مرجع" : "No reference alignment"}
+            </text>
+          )}
+          {view.map((c, j) => {
+            const differs = different(c, c.one) || different(c, c.two);
+            return (
+              <g key={c.p}>
+                <line
+                  x1={x(j) - step / 2}
+                  x2={x(j) - step / 2}
+                  y1="18"
+                  y2={h}
+                  stroke="var(--line)"
+                  opacity=".52"
+                />
+                {flagged.has(c.p) && (
+                  <circle cx={x(j)} cy={60} r={3.2} fill="var(--warn)" />
+                )}
+                {c.hot && (
+                  <rect
+                    x={x(j) - step / 2}
+                    width={step}
+                    y="52"
+                    height={3}
+                    fill="#eaa54a"
+                  />
+                )}
+                {j + first >= Math.min(index, end) &&
+                  j + first <= Math.max(index, end) && (
+                    <rect
+                      x={x(j) - step / 2}
+                      width={step}
+                      y="0"
+                      height={h}
+                      fill="#28bfa3"
+                      opacity=".18"
+                      stroke="#00a082"
+                    />
+                  )}
+                {(c.one?.i + 1) % Math.max(5, weight * 5) === 0 && (
+                  <text x={x(j)} y="13" fontSize="10" fill="var(--muted)">
+                    {c.one.i + 1}
+                  </text>
+                )}
+                {record.ref && letter("ref", j, 31, c.base, differs)}
+                {differs && (
+                  <DifferenceMark x={x(j)} y={44} size={Math.min(13, step)} />
+                )}
+              </g>
+            );
+          })}
+          {track(d, rev, "one", 72)}
+          {other && track(other, rev2, "two", 90 + height)}
+        </g>
+      </svg>
+      {hovered && hover && (
+        <>
+          <div
+            className="hoverBand"
+            aria-hidden="true"
+            style={{
+              left: (100 * x(hover.index - first)) / w + "%",
+              width: (100 * step) / w + "%",
+            }}
+          />
+          <PeakTooltip
+            anchor={{
+              plot: hover.plot,
+              x: x(hover.index - first),
+              viewWidth: w,
+            }}
+            column={hovered}
+            reference={record.ref}
+            referenceBase={hovered.base}
+            variant={hoveredVariant}
+            fa={fa}
+            reads={[
+              {
+                index: hovered.one?.i,
+                quality: hovered.one?.q,
+                difference:
+                  different(hovered, hovered.one) && !corrections[hovered.one.i]
+                    ? { label: t("Sample", "نمونه"), base: hovered.one.b }
+                    : undefined,
+              },
+              ...(other
+                ? [
+                    {
+                      index: hovered.two?.i,
+                      quality: hovered.two?.q,
+                      difference: different(hovered, hovered.two)
+                        ? { label: t("Mate", "مقابل"), base: hovered.two.b }
+                        : undefined,
+                    },
+                  ]
+                : []),
+            ]}
+          />
+        </>
       )}
     </div>
   );

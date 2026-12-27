@@ -142,7 +142,7 @@ const { chromium } = require("playwright");
     await p.emulateMedia({ media: "screen" });
     await p.keyboard.press("Escape");
     await p.reload();
-    await q(".dropArea").waitFor();
+    await q(".navOpen").waitFor();
     assert.deepEqual(errors, []);
     console.log(
       "Review report, PDF, mixed preview, explicit annotation and local control comparison OK",

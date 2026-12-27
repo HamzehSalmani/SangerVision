@@ -1,29 +1,31 @@
+import { findSequence } from "./sequence-search";
 import { PairReads } from "./pairing";
 import { Link2 } from "lucide-react";
 import { ResearchNotice } from "./research";
 import release from "./packaging/release.json";
 import { Tour } from "./tour";
-import { Examiner, Compare, Projects } from "./examiner";
+import { Compare, Projects } from "./examiner";
 import { qColor, qText, readScores, signalLabel } from "./quality";
-import { Annotation, Builder, Controls, Report } from "./review-tools";
+import { Annotation } from "./review-tools";
+import { captureChromatogram, PngExport } from "./png-export";
 import ReferenceManager, {
   automatic,
   referenceAlert,
   choiceName,
   TargetCoverage,
-  targetSheet,
 } from "./reference-manager";
-import { zygosityText, zygosityColumns, zygosityValues } from "./zygosity";
-import { Selection, statusText } from "./selection";
+import { shortZygosityText } from "./zygosity";
+import { Selection, variantCategory } from "./selection";
 import {
   coordinate,
   matchCoordinate,
+  regionLabel,
   compatibleReference,
   validPosition,
   reverseComplement,
 } from "./coordinates";
-import Batch from "./batch";
-import { Results, Quality } from "./results";
+import { FullSequence } from "./full-sequence";
+import { SuggestedVariants, Quality } from "./results";
 import React, { useEffect, useState as state, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -35,11 +37,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  ExternalLink,
   Database,
-  PanelLeft,
   Copy,
-  History,
-  ArrowUpRight,
   Settings2,
   X,
   Hand,
@@ -47,12 +47,13 @@ import {
   Plus,
   ScanLine,
   Microscope,
+  Info,
   Activity,
   FolderOpen,
-  Languages,
   ChartNoAxesCombined,
   SlidersHorizontal,
   Maximize,
+  Minimize,
   ChevronDown,
   FlaskConical,
   Sparkles,
@@ -66,6 +67,8 @@ import "@fontsource/vazirmatn/arabic-400.css";
 import "@fontsource/vazirmatn/arabic-600.css";
 import "./style.css";
 import "./results.css";
+import "./workspace.css";
+import "./salutis.css";
 // Every new page, including a reload or duplicated tab, starts with no open files.
 const headers = {
   "X-Vision": "local",
@@ -104,33 +107,11 @@ async function api(path, body?, binary = false, signal?) {
   return binary ? res.blob() : res.json();
 }
 function save(name, value) {
-  let a = document.createElement("a");
-  a.download = name;
-  a.href = URL.createObjectURL(
-    value instanceof Blob ? value : new Blob([value]),
-  );
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-}
-function picture(png) {
-  let src = document.querySelector("#diagram"),
-    svg = src.cloneNode(true) as SVGElement;
-  let css = getComputedStyle(src);
-  svg.setAttribute("width", src.viewBox.baseVal.width);
-  svg.setAttribute("height", src.viewBox.baseVal.height);
-  let raw = svg.outerHTML.replace(/var\((--\w+)\)/g, (_, v) =>
-    css.getPropertyValue(v),
-  );
-  if (!png) return save("trace.svg", raw);
-  let img = new window.Image();
-  img.onload = () => {
-    let c = document.createElement("canvas");
-    c.width = img.width * 3;
-    c.height = img.height * 3;
-    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-    c.toBlob((b) => save("trace.png", b));
-  };
-  img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(raw);
+  const link = document.createElement("a");
+  link.download = name;
+  link.href = URL.createObjectURL(value);
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 2000);
 }
 function Icon({ icon: I, title, action, on = false }) {
   return (
@@ -146,8 +127,19 @@ function Icon({ icon: I, title, action, on = false }) {
 }
 const sampleExtensions = [".ab1", ".abi", ".scf", ".zip", ".rar"];
 const sampleFormats = "AB1 · ABI · SCF v3 · ZIP · RAR";
-const modes = ["Germline", "Somatic", "RAS", "HBB", "Family", "NGS", "Custom"];
-const label = (r) => (r ? [r.gene, r.dir, r.well].join(" · ") : "—");
+const modes = ["Germline", "Somatic"];
+type InspectOptions = {
+  raw?: boolean;
+  ref?: string;
+  mode?: string;
+  threshold?: number | null;
+};
+function filenameGene(read) {
+  const gene = read?.gene?.trim();
+  return gene?.toUpperCase() === "UNKNOWN" ? "" : gene;
+}
+const label = (read, gene = filenameGene(read)) =>
+  [gene, read?.dir, read?.well].filter(Boolean).join(" · ");
 const get = (k, f = "") => localStorage.getItem(k) ?? f;
 function pref(k, val) {
   localStorage.setItem(k, String(val));
@@ -160,9 +152,53 @@ function centeredStart(i, j, length, count) {
   return clampStart(focus - Math.floor(count / 2), length, count);
 }
 function App() {
+  const [page, setPage] = state("files");
+  const [fullSequence, setFullSequence] = state(false);
+  const appRoot = useRef<HTMLDivElement>(null);
+  const [browserFullscreen, setBrowserFullscreen] = state(false);
+  useEffect(() => {
+    const update = () =>
+      setBrowserFullscreen(document.fullscreenElement === appRoot.current);
+    document.addEventListener("fullscreenchange", update);
+    return () => document.removeEventListener("fullscreenchange", update);
+  }, []);
+  useEffect(() => {
+    if (!fullSequence && document.fullscreenElement === appRoot.current)
+      document.exitFullscreen().catch(() => {});
+  }, [fullSequence, browserFullscreen]);
+  function toggleBrowserFullscreen() {
+    if (document.fullscreenElement === appRoot.current) {
+      document.exitFullscreen().catch(() => {});
+    } else {
+      appRoot.current?.requestFullscreen?.().catch(() => {});
+    }
+  }
+  const [focus, setFocus] = state(false),
+    [mapVisible, setMapVisible] = state(get("overview", "yes") === "yes"),
+    [darkPlot, setDarkPlot] = state(get("darkPlot", "no") === "yes");
+  const savedLayout = useRef(null);
+  function toggleFocus() {
+    if (!focus) {
+      savedLayout.current = { variantsOpen, right };
+      setVariantsOpen(false);
+      R(false);
+    } else {
+      const old = savedLayout.current;
+      setVariantsOpen(old.variantsOpen);
+      R(old.right);
+    }
+    setFocus(!focus);
+  }
   const [fa, lang] = state(get("lang", "fa") == "fa"),
     [night, theme] = state(get("theme") == "dark"),
-    [project, P] = state({ reads: [], refs: [], log: [], panels: [] }),
+    [project, P] = state({
+      reads: [],
+      refs: [],
+      log: [],
+      panels: [],
+      supportsCloseRead: false,
+    }),
+    [analysisMode, setAnalysisMode] = state("Germline"),
     [preset, setPreset] = state(automatic),
     [incoming, setIncoming] = state(null),
     [tour, setTour] = state(get("sv-tour-v1", "intro")),
@@ -170,19 +206,18 @@ function App() {
     [a, A] = state<any>(null),
     [busy, B] = state(""),
     [msg, M] = state(""),
-    [query, Q] = state(""),
-    [tab, T] = state("Variants"),
-    [resultsMode, setResultsMode] = state("split"),
     [panel, D] = state(""),
     [idx, J] = state(0),
     [end, E] = state(0),
     [{ first, count }, setView] = state({ first: 0, count: 31 }),
     [gain, G] = state(1),
+    [fullSequenceGain, setFullSequenceGain] = state(1),
     [hide, H] = state([]),
     [pan, Pan] = state(false),
     [filter, FilterTrace] = state(false),
-    [left, L] = state(innerWidth > 980),
-    [right, R] = state(innerWidth > 700),
+    [variantsOpen, setVariantsOpen] = state(innerWidth > 980),
+    [readListOpen, setReadListOpen] = state(innerWidth > 700),
+    [right, R] = state(false),
     [kind, K] = state("Auto"),
     [alt, U] = state(""),
     [draft, V] = state(null),
@@ -202,19 +237,20 @@ function App() {
       }
     }),
     [jumpText, Z] = state(""),
+    [matches, setMatches] = state(null),
     [memo, O] = state(""),
     [pick, Pick] = state(null),
     [edits, setEdits] = state({}),
     [marks, setMarks] = state([]),
     [pct, Percent] = state(0),
-    [run, Run] = state(""),
     [logo, Logo] = state(get("logo")),
     [lab, Lab] = state(get("lab", "SangerVision")),
     [ask, Ask] = state(""),
     [family, Fam] = state([]);
   const t = (en, ir) => (fa ? ir : en),
     upload = useRef(null),
-    serial = useRef(0);
+    serial = useRef(0),
+    lastAlignment = useRef<{ id: string; options: InspectOptions } | null>(null);
   const reads = project.reads,
     current = reads.find((r) => r.id === id),
     c = a?.cols[idx],
@@ -225,6 +261,7 @@ function App() {
   const history = edits[id] || { past: [], now: {}, future: [] };
   const markKey = id + "/" + r?.key + "/" + c?.p;
   function editBase(value) {
+    setMatches(null);
     const { past, now, future } = history;
     let next = { ...now };
     if (value === "undo" && past.length)
@@ -284,27 +321,11 @@ function App() {
       vars.find((v) => v.p === c?.p);
   const proposed =
     kind === "Auto" ? (idx === end || pick ? here : null) : draft;
-  const selectedZygosity =
+  const selectedZygosity = shortZygosityText(
     kind === "Auto"
       ? (proposed?.zygosity ?? (idx === end ? c?.siteZygosity : null))
-      : null;
-  const active = reads.filter(
-    (z) =>
-      (!run || z.batch === run) &&
-      [
-        z.filename,
-        z.batch,
-        z.gene,
-        z.group,
-        z.dir,
-        z.well,
-        z.note,
-        z.choice?.name,
-        z.gene + "-" + z.dir,
-      ]
-        .join(" ")
-        .toLowerCase()
-        .includes(query.toLowerCase()),
+      : null,
+    fa,
   );
   function tell(e) {
     M(e.message || String(e));
@@ -356,12 +377,7 @@ function App() {
     U("");
     Pick(v);
   }
-  function openTab(next) {
-    T(next);
-    if (resultsMode === "collapsed") setResultsMode("split");
-  }
   function jump(i, j = i, v = null) {
-    if (resultsMode === "expanded") setResultsMode("split");
     select(i, j, v);
     reveal(i, j);
   }
@@ -376,77 +392,175 @@ function App() {
     );
     reveal(target);
   }
-  async function load(k, options = {}, at = null) {
+  async function load(
+    k: string,
+    options: InspectOptions = {},
+    at: number | null = null,
+    readIndex: number | null = null,
+  ) {
     let nonce = ++serial.current;
+    setMatches(null);
     B(t("Aligning…", "هم‌ترازی…"));
     I(k);
-    A(null);
+    if (k !== id || readIndex == null) A(null);
     Pick(null);
     K("Auto");
     U("");
     V(null);
-    T("Variants");
-    setResultsMode("split");
+    R(false);
     S("All");
     try {
       let data = await api("inspect", { id: k, ...options });
       if (nonce !== serial.current) return;
+      if (data.ref) {
+        lastAlignment.current = { id: k, options };
+      }
       Fam([]);
       Z("");
       Percent(0);
+      const priority = (v) =>
+        v.mixedDeletion || v.mixedIndel
+          ? 0
+          : v.zygosity?.reads?.some((x) => x.dominantDeletion)
+            ? 1
+            : v.status === "Candidate"
+              ? 2
+              : v.zygosity?.call === "Compatible HET"
+                ? 3
+                : 4;
+      data.variants.sort((a, b) => priority(a) - priority(b));
       A(data);
       let focus =
-        data.variants.find((v) => v.mixedDeletion || v.mixedIndel) ||
-        data.variants.find((v) => v.status === "Candidate") ||
+        data.variants.find((v) => priority(v) < 4) ||
         data.variants.find(
           (v) => v.c && v.alt != null && v.status === "Review",
         ) ||
         data.variants.find((v) => v.alt != null && v.status === "Review");
       let n = data.cols.findIndex((col) =>
-        at != null ? col.p === at : focus ? col.p === focus.p : col.hot,
+        readIndex != null
+          ? col.one?.i === readIndex
+          : at != null
+            ? col.p === at
+            : focus
+              ? col.p === focus.p
+              : col.hot,
       );
+      if (readIndex != null && n < 0) {
+        let distance = Infinity;
+        data.cols.forEach((col, index) => {
+          if (!col.one) return;
+          const delta = Math.abs(col.one.i - readIndex);
+          if (delta < distance) {
+            distance = delta;
+            n = index;
+          }
+        });
+      }
       if (n < 0) n = Math.floor(data.cols.length / 2);
       J(n);
+      const chooseFinding = at == null && readIndex == null;
       const last =
-        at == null && focus?.mixedDeletion ? n + focus.r - focus.p - 1 : n;
+        chooseFinding && focus?.mixedDeletion ? n + focus.r - focus.p - 1 : n;
       E(last);
-      if (at == null && (focus?.mixedDeletion || focus?.mixedIndel))
+      if (chooseFinding && (focus?.mixedDeletion || focus?.mixedIndel))
         Pick(focus);
       setView((old) => ({
         ...old,
         first: centeredStart(n, last, data.cols.length, old.count),
       }));
       if (data.warn) M(data.warn);
+      return data;
     } catch (e) {
       tell(e);
     } finally {
       if (nonce === serial.current) B("");
     }
   }
+  async function showReadView(raw: boolean) {
+    if (!a || busy || raw === !a.ref) return;
+    const options =
+      lastAlignment.current?.id === id ? lastAlignment.current.options : null;
+    const choice = a.choice ?? current?.choice;
+    const hasReference = options || choice?.ref || choice?.targets?.length;
+    if (!raw && (!a.raw || !hasReference)) {
+      D("refs");
+      return;
+    }
+    const loaded = await load(id, { ...options, raw }, null, c?.one?.i);
+    if (!raw && loaded && !loaded.ref) D("refs");
+  }
   async function refresh() {
     P(await api("project"));
   }
-  function closeFiles() {
-    if (
-      (marks.length ||
-        Object.keys(edits).length ||
-        Object.values(noteDrafts).some(Boolean) ||
-        Object.values(reportNotes).some((x) => x.summary || x.code)) &&
-      !confirm(
-        t(
-          "Discard unsaved work and close all files?",
-          "تغییرات ذخیره‌نشده کنار گذاشته شوند و فایل‌ها بسته شوند؟",
-        ),
-      )
-    )
-      return;
-    location.reload();
+  async function closeRead(read) {
+    if (busy) return;
+    B(t("Closing file…", "در حال بستن فایل…"));
+    try {
+      const updated = await api("close-read", { id: read.id });
+      P(updated);
+      if (!updated.reads.length) {
+        ++serial.current;
+        I("");
+        A(null);
+        if (focus) toggleFocus();
+        R(false);
+        setFullSequence(false);
+        setPage("files");
+      } else if (read.id === id) {
+        const index = reads.findIndex((item) => item.id === read.id);
+        const next = updated.reads[index] ?? updated.reads.at(-1);
+        await load(next.id);
+      } else {
+        const remaining = updated.reads.find((item) => item.id === id);
+        if (remaining && !a?.raw && current?.partner !== remaining.partner) {
+          const threshold =
+            a?.threshold === a?.defaultThreshold ? null : a?.threshold;
+          await load(id, { threshold }, c?.p);
+        }
+      }
+    } catch (error) {
+      tell(error);
+    } finally {
+      B("");
+    }
   }
-  function navigate(v) {
+  function selectFinding(v) {
     let i = v.p - cols[0].p;
     jump(i, Math.max(i, v.r - 1 - cols[0].p), v);
+  }
+  function navigate(v) {
+    selectFinding(v);
     R(true);
   }
+  function showMatch(list, index, scope, term) {
+    const n = list.length ? (index + list.length) % list.length : 0;
+    setMatches({ list, n, scope, term });
+    if (!list.length) return;
+    const { start, end } = list[n];
+    jump(start, end);
+    if (end - start + 1 > count)
+      setView((old) => {
+        const size = Math.min(121, end - start + 5);
+        return {
+          first: centeredStart(start, end, cols.length, size),
+          count: size,
+        };
+      });
+  }
+  function searchDNA(term, scope = "all") {
+    showMatch(findSequence(a, term, history.now, scope), 0, scope, term);
+  }
+  function moveMatch(step) {
+    if (matches)
+      showMatch(matches.list, matches.n + step, matches.scope, matches.term);
+  }
+  const currentMatch = matches?.list[matches.n];
+  const sourceNames = {
+    all: t("All", "همه"),
+    ref: t("Reference", "مرجع"),
+    one: t("Read", "خوانش"),
+    two: t("Mate", "خوانش مقابل"),
+  };
   function goto(v) {
     let text = v
         .replace(/[۰-۹٠-٩]/g, (x) => String(x.charCodeAt(0) % 16))
@@ -458,6 +572,11 @@ function App() {
         .pop()
         .replace(/^([CNG])\./, (x) => x.toLowerCase());
     if (!text) return;
+    if (/^[ACGTN]+$/i.test(text)) {
+      if (matches?.term === text.toUpperCase()) return moveMatch(1);
+      return searchDNA(text.toUpperCase());
+    }
+    setMatches(null);
     const pieces = text.split(":");
     const prefix = part.match(/^[cng]\./)?.[0];
     if (
@@ -535,8 +654,8 @@ function App() {
     if (!m || !validPosition(prefix, m[1]) || (!prefix && m[2]))
       return M(
         t(
-          "Enter a read number or valid HGVS. Numbering skips zero.",
-          "شمارهٔ خوانش یا HGVS معتبر وارد کنید. شماره‌گذاری از صفر عبور می‌کند.",
+          "Enter a read number, HGVS or DNA sequence (A C G T N).",
+          "شمارهٔ باز، HGVS یا توالی DNA با حروف A C G T N وارد کنید.",
         ),
       );
     const j = cols.findIndex((z) => matchCoordinate(z, prefix, m[1]));
@@ -588,12 +707,23 @@ function App() {
       if (panel === "refs") return;
       if (e.key === "Escape") {
         if (panel) D("");
-        else if (resultsMode === "expanded") setResultsMode("split");
         else if (kind !== "Auto") change("Auto");
-        else if (innerWidth <= 700) R(false);
+        else if (right) R(false);
+        else if (fullSequence) setFullSequence(false);
+        else if (focus) toggleFocus();
+        else if (innerWidth <= 980) {
+          setVariantsOpen(false);
+          if (innerWidth <= 700) setReadListOpen(false);
+        }
         return;
       }
-      if (panel || !a || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+      if (
+        panel ||
+        !a ||
+        fullSequence ||
+        /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)
+      )
+        return;
       if ((e.metaKey || e.ctrlKey) && e.code === "KeyZ") {
         e.preventDefault();
         editBase(e.shiftKey ? "redo" : "undo");
@@ -622,7 +752,7 @@ function App() {
         stepFinding(e.key === "]" ? 1 : -1);
         return;
       }
-      if (e.key === "/" && resultsMode !== "expanded") {
+      if (e.key === "/") {
         e.preventDefault();
         document.querySelector("input[aria-label=HGVS]")?.focus();
         return;
@@ -653,7 +783,36 @@ function App() {
       };
     });
   }
-  async function ingest(files) {
+  useEffect(() => {
+    const token = location.hash.match(/^#finder=([a-f0-9]{32})$/)?.[1];
+    if (!token) return;
+    window.history.replaceState(
+      window.history.state,
+      "",
+      location.pathname + location.search,
+    );
+    api("finder-open", { token })
+      .then(({ files, skipped }) => {
+        const incomingFiles = files.map(
+          ({ name, data }) =>
+            new File(
+              [Uint8Array.from(atob(data), (byte) => byte.charCodeAt(0))],
+              name,
+            ),
+        );
+        return ingest(incomingFiles, skipped);
+      })
+      .catch(() =>
+        M(
+          t(
+            "Could not open the files from Finder. Select them again or use Open files.",
+            "فایل‌ها از Finder دریافت نشدند. دوباره آن‌ها را انتخاب کنید یا از «باز کردن فایل» استفاده کنید.",
+          ),
+        ),
+      );
+  }, []);
+
+  async function ingest(files, finderSkipped = 0) {
     if (!files.length || busy || incoming) return;
     const invalid = t(
       "No valid chromatograms. Choose AB1, ABI, SCF v3 or a ZIP/RAR containing them.",
@@ -661,7 +820,7 @@ function App() {
     );
     const form = new FormData();
 
-    let skipped = 0;
+    let skipped = finderSkipped;
     for (const f of files) {
       if (
         !f.size ||
@@ -677,8 +836,7 @@ function App() {
       M(invalid);
       return;
     }
-    if (preset.kind !== "auto")
-      return importFiles(form, skipped, invalid, preset);
+    setAnalysisMode(get("analysisMode") === "Somatic" ? "Somatic" : "Germline");
     const batch = form.getAll("files");
     const archive = batch.some((f) => /\.(rar|zip)$/i.test(f.name));
     setIncoming({
@@ -691,7 +849,8 @@ function App() {
     });
     D("refs");
   }
-  async function importFiles(form, skipped, invalid, choice) {
+  async function importFiles(form, skipped, invalid, choice, downloaded = "") {
+    form.set("mode", analysisMode);
     form.set("choice", JSON.stringify(choice));
     B(t("Reading files…", "خواندن فایل‌ها…"));
     try {
@@ -700,14 +859,15 @@ function App() {
         M(invalid);
         return;
       }
-      Run("");
-      Q("");
+      pref("analysisMode", analysisMode);
+      setPage("trace");
       await refresh();
       setPreset(automatic);
       await load(x.first);
       skipped += x.rejected ?? x.errors.length;
       M(
-        x.added +
+        (downloaded ? downloaded + t(" saved · ", " ذخیره شد · ") : "") +
+          x.added +
           t(" added · ", " جدید · ") +
           x.duplicates +
           t(" duplicate", " تکراری") +
@@ -743,10 +903,11 @@ function App() {
         ].join(":"),
     ].join("/");
   useEffect(() => {
+    if (!readListOpen) return;
     document
-      .querySelector(".read.selected")
+      .querySelector(".navReads .read.selected")
       ?.scrollIntoView({ block: "nearest" });
-  }, [id, left]);
+  }, [id, readListOpen]);
   const noteId =
     reviewKey(proposed) + (proposed ? "" : "/" + kind + "/" + end + "/" + alt);
   const revNote = noteDrafts[noteId] || "";
@@ -780,9 +941,10 @@ function App() {
     N("");
     M(t("Saved to review history", "بازبینی ذخیره شد"));
   }
-  const items = vars.filter(
-    (v) => status === "All" || v.status === status || v.priority === status,
-  );
+  const items =
+    status === "All"
+      ? vars
+      : vars.filter((variant) => variantCategory(variant) === status);
   const onItem = items.indexOf(here);
   function stepFinding(delta) {
     if (!items.length) return;
@@ -792,189 +954,25 @@ function App() {
         : delta > 0
           ? items.find((v) => v.p > c.p) || items[0]
           : items.filter((v) => v.p < c.p).at(-1) || items.at(-1);
-    T("Variants");
     navigate(dest);
   }
   useEffect(() => {
     if (right) document.querySelector(".inspector")?.scrollTo(0, 0);
   }, [idx, end, right, id, pick]);
-  useEffect(() => {
-    const table = document.querySelector(".findings .scroll"),
-      row = table?.querySelector("tr.now");
-    if (row && table && table.clientHeight) {
-      let y =
-        row.getBoundingClientRect().top - table.getBoundingClientRect().top;
-      if (y < 34 || y + row.clientHeight > table.clientHeight)
-        table.scrollTop += y - table.clientHeight / 2;
-    }
-  }, [idx, tab, status, pick, a, resultsMode]);
-  const currentLog = project.log.filter((v) => v.id === id);
-  const reportKey = id + "/" + refkey;
-  const report = {
-    a,
-    current,
-    lab,
-    logo,
-    log: currentLog,
-    t,
-    fa,
-    settings,
-    notes: reportNotes[reportKey] || {},
-  };
-  function updateReport(patch) {
-    const next = { ...settings, ...patch };
-    setSettings(next);
-    pref("reportPrefs", JSON.stringify(next));
-  }
-  function writeReport(patch) {
-    setReportNotes((old) => ({
-      ...old,
-      [reportKey]: { ...old[reportKey], ...patch },
-    }));
-  }
-  async function exportData(type) {
-    let table = [
-      [
-        "Read",
-        "Group",
-        "Gene",
-        "Build",
-        "Transcript",
-        "g.",
-        "c.",
-        "p.",
-        "Reason",
-        "Status",
-        "Review",
-        "Equivalent interval (non-preferred)",
-        "Mixed trace overlap",
-        "Flanking alias (gene strand)",
-        ...zygosityColumns,
-      ],
-      ...vars.map((v) => [
-        label(current),
-        current.group,
-        r.gene,
-        r.build,
-        r.tx,
-        v.g,
-        v.c,
-        v.protein,
-        v.reason,
-        v.status,
-        prior(v)?.state,
-        v.equivalent,
-        v.overlapMixed ? "Review together" : "",
-        v.flankAlias,
-        ...zygosityValues(v.zygosity),
-      ]),
-    ];
-    let history = [
-      [
-        "Sample",
-        "UTC",
-        "Variant",
-        "Decision",
-        "Note",
-        "Manual",
-        "Flanking alias (gene strand)",
-        ...zygosityColumns,
-      ],
-      ...project.log.map((z) => [
-        z.sample,
-        z.time,
-        z.record.g || z.gPos,
-        z.state,
-        z.note,
-        z.manual,
-        z.record?.flankAlias,
-        ...zygosityValues(z.record?.zygosity),
-      ]),
-    ];
-    let quality = [
-      ["Batch", "Group", "Read", "Length", "Q30 %"],
-      ...reads.map((z) => [z.batch, z.group, label(z), z.length, z.q30]),
-    ];
-    if (type === "xlsx")
-      save(
-        "review.xlsx",
-        await api(
-          "excel",
-          {
-            Findings: table,
-            History: history,
-            QC: quality,
-            ...targetSheet([{ row: current, ref: r?.tx, targets: a?.targets }]),
-          },
-          true,
+  const [imageCapture, setImageCapture] = state(null);
+  function openPngExport() {
+    const capture = captureChromatogram();
+    if (!capture) {
+      setPage("trace");
+      return M(
+        t(
+          "Open the chromatogram to select an image area.",
+          "برای انتخاب محدودهٔ تصویر، کروماتوگرام را باز کنید.",
         ),
       );
-    if (type === "csv")
-      save(
-        "candidates.csv",
-        "\ufeff" +
-          table
-            .map((row) =>
-              row
-                .map(
-                  (x) =>
-                    '"' +
-                    String(x ?? "")
-                      .replace(/^[=+@-]/, "'$&")
-                      .replaceAll('"', '""') +
-                    '"',
-                )
-                .join(","),
-            )
-            .join("\n"),
-      );
-    if (type === "cons")
-      save(
-        "consensus.fa",
-        ">reference_columns_only_unresolved_N_insertions_omitted\n" +
-          cols.map((x) => x.consensus || "N").join("") +
-          "\n",
-      );
-    if (type === "fa")
-      save(
-        "read.fa",
-        ">" + current.well + "_" + current.id.slice(0, 8) + "\n" + a.d.s + "\n",
-      );
-    if (type === "vcf") {
-      let accepted = currentLog.filter(
-        (z) =>
-          z.ref === refkey &&
-          project.log.find((x) => x.key === z.key) === z &&
-          z.state === "Accepted" &&
-          z.record.vcf &&
-          z.record.syntax,
-      );
-      if (!accepted.length)
-        return tell(
-          t(
-            "No accepted, syntax-checked records",
-            "هنوز تغییری با نام معتبر تأیید نشده",
-          ),
-        );
-      save(
-        "review.vcf",
-        [
-          "##fileformat=VCFv4.3",
-          "##reference=" + r.build,
-          '##FILTER=<ID=Research,Description="Manual review only">',
-          "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO",
-          ...new Set(
-            accepted
-              .map((z) => z.record.vcf)
-              .sort((u, v) => u[1] - v[1])
-              .map(([chrom, p, b, h]) =>
-                [chrom, p, ".", b, h, ".", "Research", "."].join("\t"),
-              ),
-          ),
-          "",
-        ].join("\n"),
-      );
     }
+    setImageCapture(capture);
+    D("reports");
   }
   const file = () => upload.current.click();
   const info = (k, v) => (
@@ -986,16 +984,18 @@ function App() {
   useEffect(() => {
     refresh().catch(tell);
   }, []);
-  async function applyChoice(choice, ids) {
+  async function applyChoice(choice, ids, downloaded = "") {
     if (incoming) {
       setIncoming(null);
       D("");
-      return importFiles(
+      await importFiles(
         incoming.form,
         incoming.skipped,
         incoming.invalid,
         choice,
+        downloaded,
       );
+      return;
     }
     if (!current) {
       setPreset(choice);
@@ -1011,7 +1011,7 @@ function App() {
         t(" read(s)", " فایل اعمال شد"),
     );
     const key = ids.includes(id) ? id : ids[0];
-    await load(key);
+    await load(key, {}, null, key === id ? c?.one?.i : null);
   }
   function launchReference() {
     const spec = a?.choice || current?.choice || preset;
@@ -1031,7 +1031,6 @@ function App() {
             {r.gene} · {r.tx}
           </bdi>
         )}
-        {current && a?.raw && t("Full read", "خوانش کامل")}
         <ChevronDown size={15} />
       </button>
     );
@@ -1042,12 +1041,13 @@ function App() {
       : t("Add opposite read", "افزودن خوانش مقابل");
   const modalTitle = {
     pairing: pairTitle,
+    prefs: t("Settings", "تنظیمات"),
     about: t("About SangerVision", "دربارهٔ SangerVision"),
-    batch: t("Batch analysis", "تحلیل گروهی"),
     settings: t("Read settings", "تنظیم خوانش"),
     refs: t("Reference manager", "مدیریت مرجع"),
-    reports: t("Report center", "گزارش‌ها"),
-    history: t("Review history", "سابقهٔ بررسی"),
+    reports: t("Export PNG", "خروجی PNG"),
+    quality: t("Read quality", "کیفیت خوانش"),
+    coverage: t("Read coverage", "پوشش خوانش"),
     dash: t("Project overview", "نمای کلی پروژه"),
     help: t("Evidence guide", "راهنمای شواهد"),
     family: t("Compare samples", "مقایسهٔ نمونه‌ها"),
@@ -1066,6 +1066,7 @@ function App() {
       lab,
       logo,
       gain,
+      fullSequenceGain,
       filter,
       count,
       hide,
@@ -1080,7 +1081,8 @@ function App() {
     setSettings(x.settings);
     Lab(x.lab);
     Logo(x.logo);
-    G(x.gain);
+    G(x.gain ?? 1);
+    setFullSequenceGain(x.fullSequenceGain ?? 1);
     FilterTrace(x.filter);
     H(x.hide);
     Pan(x.pan);
@@ -1089,17 +1091,54 @@ function App() {
     D("");
     await load(x.id, { raw: x.raw, threshold: x.threshold }, x.p);
   }
-  function toggle(p) {
-    if (p === "family") Fam([]);
-    D(panel === p ? "" : p);
-  }
   const hasPeaks = Boolean(a?.d.x.length || a?.other?.x.length);
+  const peakGain = (value: number, setValue: (gain: number) => void) =>
+    hasPeaks && (
+      <label className="plotGain" dir={fa ? "rtl" : "ltr"}>
+        <span>{t("Peak height", "ارتفاع پیک")}</span>
+        <input
+          aria-label={t("Peak height", "ارتفاع پیک")}
+          type="range"
+          min=".4"
+          max="3"
+          step=".1"
+          value={value}
+          onChange={(e) => setValue(e.target.valueAsNumber)}
+        />
+        <bdi>{value}×</bdi>
+      </label>
+    );
   const noTrace =
     a && (!a.d.x.length ? a.d : a.other && !a.other.x.length ? a.other : null);
-  let prev = prior(proposed);
+  const fileSummary = label(current, r?.gene);
+  const showFiles = !reads.length || page === "files";
+  const fullScreenTrace = fullSequence && page === "trace" && !!a;
+  const languageSwitch = (
+    <div
+      className="languageSwitch"
+      role="group"
+      aria-label={t("Language", "زبان برنامه")}
+      dir="ltr"
+    >
+      <button lang="en" aria-pressed={!fa} onClick={() => lang(false)}>
+        English
+      </button>
+      <span aria-hidden="true">/</span>
+      <button lang="fa" aria-pressed={fa} onClick={() => lang(true)}>
+        فارسی
+      </button>
+    </div>
+  );
   return (
     <div
-      className={"app " + (fa ? "fa" : "")}
+      ref={appRoot}
+      className={
+        "app pilot " +
+        (fa ? "fa " : "") +
+        (focus || fullScreenTrace ? "focused " : "") +
+        (fullScreenTrace ? "fullTraceFocus " : "") +
+        (focus && darkPlot ? "dimPlot" : "")
+      }
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault();
@@ -1132,190 +1171,62 @@ function App() {
             }}
           />
         )}
-      <header>
+      <nav
+        className="svNavigation"
+        aria-label={t("Workspace", "محیط کار")}
+        dir={fa ? "rtl" : "ltr"}
+      >
         <div className="brand">
-          <div className="logo">
-            <Dna size={25} />
-          </div>
-          Sanger<span>Vision</span>
+          <Dna size={24} /> SangerVision
         </div>
+        <button
+          className="navOpen"
+          onClick={file}
+          disabled={!!busy}
+          title={t("Open files", "باز کردن فایل‌ها")}
+        >
+          <FolderOpen size={18} aria-hidden="true" />
+          {t("Files", "فایل‌ها")}
+        </button>
+        <button
+          aria-current={!showFiles ? "page" : undefined}
+          disabled={!reads.length}
+          onClick={() => setPage("trace")}
+        >
+          <Microscope size={18} />
+          {t("Chromatogram", "کروماتوگرام")}
+        </button>
         {reads.length > 0 && (
-          <button className="plain" onClick={() => D("dash")}>
-            <FolderOpen size={16} />
-            {t("Projects", "پروژه‌ها")} <ChevronDown size={13} />
-          </button>
-        )}
-        <div className="spacer" />
-        {!reads.length && (
-          <button className="plain replayTour" onClick={() => setTour("intro")}>
-            <Sparkles size={15} />
-            {t("Tour", "تور آموزشی")}
-          </button>
-        )}
-        <small className="local">
-          <i />
-          {t("Local processing", "پردازش محلی")}
-        </small>
-        <Icon
-          icon={Languages}
-          title="فارسی / English"
-          action={() => lang(!fa)}
-        />
-        <Icon
-          icon={night ? Sun : Moon}
-          title={t("Theme", "تغییر تم")}
-          action={() => theme(!night)}
-        />
-        {reads.length > 0 && (
-          <>
+          <section
+            className="navReads"
+            aria-label={t("Open reads", "خوانش‌های باز")}
+          >
             <button
-              className="closeFiles"
-              disabled={!!busy}
-              title={t("Close all files", "بستن همهٔ فایل‌ها")}
-              onClick={closeFiles}
+              className="readListToggle"
+              aria-expanded={readListOpen}
+              aria-controls="open-read-list"
+              onClick={() => setReadListOpen(!readListOpen)}
             >
-              <X size={15} />
-              {t("Close all", "بستن همهٔ فایل‌ها")}
+              <ChevronDown size={15} aria-hidden="true" />
+                <span>{t("Open reads", "خوانش‌های باز")}</span>
+              <bdi className="count">{reads.length}</bdi>
             </button>
-            <button className="import" disabled={!!busy} onClick={file}>
-              <Upload size={15} />
-              {t("Open files", "باز کردن فایل")}
-            </button>
-            <button
-              className="primary"
-              disabled={!a}
-              onClick={() => {
-                M("");
-                D("reports");
-              }}
+            <div
+              id="open-read-list"
+              className="navReadContents"
+              hidden={!readListOpen}
             >
-              <Download size={15} />
-              {t("Export", "خروجی")}
-            </button>
-          </>
-        )}
-      </header>
-      {reads.length === 0 ? (
-        <main className="start" dir={fa ? "rtl" : "ltr"}>
-          <section className="dropArea" aria-busy={!!busy}>
-            <div className="folderIcon">
-              <FolderOpen size={32} strokeWidth={1.7} />
-            </div>
-            <h1>{t("Open Sanger files", "باز کردن فایل‌های سنگر")}</h1>
-            <p>
-              {t(
-                "Drag files here or choose them from your computer.",
-                "یک یا چند فایل را اینجا بکشید یا از کامپیوتر انتخاب کنید.",
-              )}
-            </p>
-            <button className="primary" onClick={file} disabled={!!busy}>
-              <Upload size={17} />
-              {busy || t("Choose files", "انتخاب فایل‌ها")}
-            </button>
-            <small dir="ltr">{sampleFormats}</small>
-          </section>
-          {launchReference()}
-          <button onClick={() => D("dash")}>
-            {t("Open saved project", "باز کردن پروژهٔ ذخیره‌شده")}
-          </button>
-          <p>
-            {t(
-              "Only files you choose open here. Reloading closes them.",
-              "فقط فایل‌های انتخابی شما باز می‌شوند. با بازخوانی صفحه، فایل‌ها بسته می‌شوند.",
-            )}
-          </p>
-          <ResearchNotice fa={fa} />
-        </main>
-      ) : (
-        <div className="workspace">
-          <nav>
-            {[
-              [Activity, t("Trace review", "کروماتوگرام"), ""],
-              [ChartNoAxesCombined, modalTitle.dash, "dash"],
-              [FlaskConical, modalTitle.batch, "batch"],
-              [Database, modalTitle.refs, "refs"],
-              [Users, modalTitle.family, "family"],
-              [History, modalTitle.history, "history"],
-              [Sparkles, modalTitle.help, "help"],
-            ].map(([icon, title, p]) => (
-              <Icon
-                key={p}
-                icon={icon}
-                title={title}
-                on={panel === p}
-                action={() => toggle(p)}
-              />
-            ))}
-            <div className="spacer" />
-            <Icon
-              icon={SlidersHorizontal}
-              title={modalTitle.settings}
-              action={() => D("settings")}
-            />
-          </nav>
-          {left && (
-            <aside className="explorer">
-              <div className="heading">
-                <b>{t("Samples", "نمونه‌ها")}</b>
-                <span className="count">{active.length}</span>
-                <div className="spacer" />
-                <Icon
-                  icon={Plus}
-                  title={t("Open files", "باز کردن فایل")}
-                  action={file}
-                />
-                <Icon icon={X} title="Close" action={() => L(false)} />
-              </div>
-              <div className="search">
-                <Search size={15} />
-                <input
-                  aria-label="Search reads"
-                  placeholder={t("File name or read…", "نام فایل یا خوانش")}
-                  value={query}
-                  onChange={(e) => Q(e.target.value)}
-                />
-              </div>
-              <select
-                aria-label="Batch"
-                value={run}
-                onChange={(e) => Run(e.target.value)}
-              >
-                <option value="">{t("All batches", "همهٔ سری‌ها")}</option>
-                {[...new Set(reads.map((z) => z.batch))].map((z) => (
-                  <option key={z}>{z}</option>
-                ))}
-              </select>
-              <div className="list">
-                {!active.length && (
-                  <p className="pad">
-                    {t("No reads found", "خوانشی پیدا نشد")}{" "}
-                    <button
-                      onClick={() => {
-                        Run("");
-                        Q("");
-                      }}
-                    >
-                      {t("Clear filters", "پاک کردن فیلترها")}
-                    </button>
-                  </p>
-                )}
-                {active.map((z, i) => (
-                  <React.Fragment key={z.id}>
-                    {(!i ||
-                      z.batch !== active[i - 1].batch ||
-                      z.group !== active[i - 1].group) && (
-                      <div className="group">
-                        <ChevronDown size={13} />
-                        {z.batch} / {z.group}
-                      </div>
-                    )}
+              <div className="list" dir="ltr">
+                {reads.map((z) => (
+                  <div className="readRow" key={z.id}>
                     <button
                       title={[z.filename, z.note].filter(Boolean).join("\n")}
                       className={"read " + (id === z.id ? "selected" : "")}
+                      disabled={!!busy}
                       onClick={() => {
+                        setPage("trace");
                         load(z.id);
-                        Percent(0);
-                        if (innerWidth < 981) L(false);
+                        if (innerWidth <= 700) setReadListOpen(false);
                       }}
                     >
                       <bdi className="filename" dir="ltr">
@@ -1329,10 +1240,8 @@ function App() {
                             {t("No peaks", "بدون پیک")}
                           </span>
                         )}
-                        <b>
-                          {z.gene}
-                          {z.dir ? "-" + z.dir : ""}
-                        </b>
+                        <b>{(z.id === id && r?.gene) || filenameGene(z)}</b>
+                        {z.dir && <bdi dir="ltr">{z.dir}</bdi>}
                         <small>{z.well}</small>
                         {(z.linked ||
                           (a?.other &&
@@ -1355,44 +1264,121 @@ function App() {
                         </small>
                       )}
                     </button>
-                  </React.Fragment>
+                    {project.supportsCloseRead && (
+                      <button
+                        className="icon closeRead"
+                        title={t("Close file", "بستن فایل")}
+                        aria-label={t("Close file ", "بستن فایل ") + z.filename}
+                        disabled={!!busy}
+                        onClick={() => closeRead(z)}
+                      >
+                        <X size={15} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
                 ))}
               </div>
-              <div className="hint">
-                <bdi dir="ltr">Q30</bdi> ·{" "}
-                {t(
-                  "Bases scoring 30 or higher",
-                  "سهم بازهای با امتیاز ۳۰ یا بیشتر",
-                )}
-              </div>
+            </div>
+          </section>
+        )}
+        <button className="navAbout" onClick={() => D("about")}>
+          <Info size={18} aria-hidden="true" />
+          {t("About", "درباره")}
+        </button>
+      </nav>
+      <header>
+        <div className="brand">
+          <div className="logo">
+            <Dna size={25} />
+          </div>
+          Sanger<span>Vision</span>
+        </div>
+        <div className="spacer" />
+        {!reads.length && (
+          <button className="plain replayTour" onClick={() => setTour("intro")}>
+            <Sparkles size={15} />
+            {t("Tour", "تور آموزشی")}
+          </button>
+        )}
+        {!focus && !fullScreenTrace && languageSwitch}
+        <button
+          className="prefsOpen"
+          onClick={() => D("prefs")}
+          aria-label={modalTitle.prefs}
+        >
+          <Settings2 size={17} />
+          <span>{modalTitle.prefs}</span>
+        </button>
+        {!showFiles && (
+          <button className="primary" disabled={!a} onClick={openPngExport}>
+            <Download size={15} />
+            {t("Export", "خروجی")}
+          </button>
+        )}
+      </header>
+      {!!reads.length && (
+        <div className="workspace" hidden={page !== "trace"}>
+          {variantsOpen && !right && !fullScreenTrace && (
+            <aside
+              className="explorer"
+              aria-label={t("Suggested variants", "واریانت‌های پیشنهادی")}
+            >
+              {a && (
+                <SuggestedVariants
+                  {...{
+                    t,
+                    fa,
+                    cols,
+                    items,
+                    total: vars.length,
+                    current: here,
+                    reference: r,
+                    prior,
+                    status,
+                    setStatus: S,
+                    onClose: () => setVariantsOpen(false),
+                    onSelect: (variant) => {
+                      selectFinding(variant);
+                      if (innerWidth <= 980) setVariantsOpen(false);
+                    },
+                  }}
+                />
+              )}
             </aside>
           )}
           <main className={a ? "analysisMain" : ""}>
             <div className="tools">
-              <Icon
-                icon={PanelLeft}
-                title={t("Reads", "خوانش‌ها")}
-                on={left}
-                action={() => L(!left)}
-              />
+              {!fullScreenTrace && (
+                <Icon
+                  icon={PanelRight}
+                  title={t("Suggested variants", "واریانت‌های پیشنهادی")}
+                  on={variantsOpen && !right}
+                  action={() => {
+                    setVariantsOpen(right || !variantsOpen);
+                    R(false);
+                  }}
+                />
+              )}
               <div className="fileTitles">
                 <h2>
                   <bdi className="filename" dir="ltr">
                     {current?.filename || "SangerVision"}
                   </bdi>
                 </h2>
-                <small className="mateFile">
-                  <bdi dir="ltr">{label(current)}</bdi>
-                  {a?.other && (
-                    <>
-                      {" "}
-                      · {t("Paired with", "خوانش مقابل")}{" "}
-                      <bdi className="filename" dir="ltr">
-                        {a.other.filename}
-                      </bdi>
-                    </>
-                  )}
-                </small>
+                {(fileSummary || a?.other) && (
+                  <small className="mateFile">
+                    {fileSummary && <bdi dir="ltr">{fileSummary}</bdi>}
+                    {a?.other && (
+                      <>
+                        {fileSummary && " · "}
+                        {t("Paired with", "خوانش مقابل")}{" "}
+                        <bdi className="filename" dir="ltr">
+                          {a.other.filename}
+                        </bdi>
+                      </>
+                    )}
+                  </small>
+                )}
               </div>
               {project.pairing && a && (a.ref || current?.linked) && (
                 <button className="pairAction" onClick={() => D("pairing")}>
@@ -1400,41 +1386,105 @@ function App() {
                   {pairTitle}
                 </button>
               )}
-              {a && (
-                <button onClick={() => D("settings")}>
-                  {a.mode}
-                  <ChevronDown size={12} />
-                </button>
-              )}
               <div className="spacer" />
-              <Icon
-                icon={Activity}
-                title={t(
-                  "Full read · original direction",
-                  "خوانش کامل در جهت اصلی",
-                )}
-                on={!!a?.raw}
-                action={() => id && load(id, { raw: !a?.raw })}
-              />
-              <Icon
-                icon={Settings2}
-                title={modalTitle.settings}
-                action={() => D("settings")}
-              />
-              <Icon
-                icon={Maximize}
-                title={t("Focus", "تمرکز")}
-                action={() => {
-                  L(!left && !right);
-                  R(!left && !right);
-                }}
-              />
-              <Icon
-                icon={PanelRight}
-                title={t("Inspector", "بازبینی")}
-                on={right}
-                action={() => R(!right)}
-              />
+              {!fullSequence && (
+                <div
+                  className="readViewOptions"
+                  dir={fa ? "rtl" : "ltr"}
+                  role="group"
+                  aria-label={t("Read view", "نمای خوانش")}
+                >
+                  <button
+                    aria-pressed={!!a && !a.ref}
+                    disabled={!a || !!busy}
+                    onClick={() => showReadView(true)}
+                  >
+                    {t("Original read", "خوانش اصلی")}
+                  </button>
+                  <button
+                    aria-pressed={!!a?.ref}
+                    disabled={!a || !!busy}
+                    onClick={() => showReadView(false)}
+                  >
+                    {t("Aligned to reference", "هم‌تراز با مرجع")}
+                  </button>
+                </div>
+              )}
+              {(focus || fullScreenTrace) && a && (
+                <Icon
+                  icon={Download}
+                  title={modalTitle.reports}
+                  action={openPngExport}
+                />
+              )}
+              {(focus || fullScreenTrace) && languageSwitch}
+              {focus && (
+                <Icon
+                  icon={Settings2}
+                  title={modalTitle.prefs}
+                  action={() => D("prefs")}
+                />
+              )}
+              <div
+                className="traceModes"
+                role="group"
+                aria-label={t("Display mode", "حالت نمایش")}
+              >
+                <button
+                  aria-pressed={!focus && !fullSequence}
+                  onClick={() => {
+                    if (focus) toggleFocus();
+                    setFullSequence(false);
+                  }}
+                >
+                  {t("Normal", "معمولی")}
+                </button>
+                <button
+                  className="focusToggle"
+                  aria-pressed={focus}
+                  onClick={() => {
+                    setFullSequence(false);
+                    toggleFocus();
+                  }}
+                >
+                  <Maximize size={14} />
+                  {t("Focus", "تمرکز")}
+                </button>
+                <button
+                  disabled={!a}
+                  aria-pressed={fullSequence}
+                  onClick={() => {
+                    if (focus) toggleFocus();
+                    R(false);
+                    if (!fullSequence) {
+                      setFullSequence(true);
+                      if (document.fullscreenEnabled) toggleBrowserFullscreen();
+                    }
+                  }}
+                >
+                  <Dna size={14} />
+                  {t("Full sequence", "کل توالی")}
+                </button>
+              </div>
+              {fullSequence && document.fullscreenEnabled && (
+                <Icon
+                  icon={browserFullscreen ? Minimize : Maximize}
+                  title={
+                    browserFullscreen
+                      ? t("Exit full screen", "خروج از تمام‌صفحه")
+                      : t("Full screen", "تمام‌صفحه")
+                  }
+                  action={toggleBrowserFullscreen}
+                />
+              )}
+              {!fullSequence && (
+                <Icon
+                  icon={PanelRight}
+                  title={t("Inspector", "بازبینی")}
+                  on={right}
+                  action={() => R(!right)}
+                />
+              )}
             </div>
             {!a ? (
               <div className="empty">
@@ -1448,50 +1498,28 @@ function App() {
                 </h3>
                 <button onClick={file}>{sampleFormats}</button>
               </div>
+            ) : fullSequence ? (
+              <div className="traceWithGain fullTraceFrame">
+                {peakGain(fullSequenceGain, setFullSequenceGain)}
+                <FullSequence
+                  key={id}
+                  analysis={a}
+                  hide={hide}
+                  gain={fullSequenceGain}
+                  column={idx}
+                  t={t}
+                  fa={fa}
+                  onPick={(aligned, readIndex) => {
+                    setFullSequence(false);
+                    if (aligned != null) jump(aligned);
+                    else load(id, { raw: true }, readIndex);
+                  }}
+                />
+              </div>
             ) : (
-              <div className={"analysisSplit " + resultsMode}>
-                <div className="plotScroll" inert={resultsMode === "expanded"}>
+              <div className="analysisSplit">
+                <div className="plotScroll">
                   <section className="sheet">
-                    <div className="bar">
-                      <b>
-                        {hasPeaks
-                          ? t("Chromatogram", "کروماتوگرام")
-                          : t("Sequence", "توالی")}
-                      </b>
-                      {launchReference()}
-                      {a.targets?.length > 0 && (
-                        <button
-                          className="coverageLink"
-                          onClick={() => openTab("Coverage")}
-                        >
-                          {t("Exons touched", "اگزون‌های دارای خوانش")} ·{" "}
-                          {a.targets.filter((x) => x.covered > 0).length}/
-                          {a.targets.length}
-                        </button>
-                      )}
-                      <div className="spacer" />
-                      {hasPeaks &&
-                        bases.map((b) => (
-                          <button
-                            key={b}
-                            className="base"
-                            style={{
-                              color: color(b),
-                              opacity: hide.includes(b) ? 0.32 : 1,
-                            }}
-                            onClick={() =>
-                              H(
-                                hide.includes(b)
-                                  ? hide.filter((x) => x !== b)
-                                  : [...hide, b],
-                              )
-                            }
-                          >
-                            <i />
-                            {b}
-                          </button>
-                        ))}
-                    </div>
                     {noTrace && (
                       <div
                         className="peakNotice"
@@ -1565,66 +1593,167 @@ function App() {
                         <ChevronDown size={14} />
                       </button>
                     )}
-                    <div className="bar slim">
+                    <div className="bar slim pilotBar">
+                      <div className="peakReferenceTools">
+                        {launchReference()}
+                        {a.targets?.length > 0 && (
+                          <button
+                            className="coverageLink"
+                            onClick={() => D("coverage")}
+                          >
+                            {t("Exons touched", "اگزون‌های دارای خوانش")} ·{" "}
+                            {a.targets.filter((x) => x.covered > 0).length}/
+                            {a.targets.length}
+                          </button>
+                        )}
+                        {hide.length > 0 && (
+                          <button onClick={() => H([])}>
+                            {t("Restore channels", "نمایش همهٔ کانال‌ها")} ·{" "}
+                            {hide.join(" ")}
+                          </button>
+                        )}
+                      </div>
                       <form
-                        className="search"
+                        className="search peakSearch"
                         onSubmit={(e) => {
                           e.preventDefault();
                           goto(jumpText);
                         }}
                       >
-                        <Search size={14} />
+                        <Search size={16} aria-hidden="true" />
                         <input
                           aria-label="HGVS"
                           value={jumpText}
-                          onChange={(e) => Z(e.target.value)}
+                          onChange={(e) => {
+                            Z(e.target.value);
+                            setMatches(null);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Escape") {
+                              e.stopPropagation();
+                              Z("");
+                              setMatches(null);
+                            } else if (
+                              e.key === "Enter" &&
+                              e.shiftKey &&
+                              matches
+                            ) {
+                              e.preventDefault();
+                              moveMatch(-1);
+                            }
+                          }}
+                          title={t(
+                            "Search both strands · N matches any base · Enter next, Shift+Enter previous",
+                            "جست‌وجو در هر دو جهت · N برای هر باز · Enter بعدی، Shift+Enter قبلی",
+                          )}
                           dir="ltr"
-                          placeholder={t("Read # or HGVS", "شمارهٔ باز یا HGVS")}
+                          placeholder="c.20A>T · ACGT…"
                         />
-                        <button aria-label={t("Go", "برو")} className="plain">
-                          <ArrowUpRight size={15} />
+                        <button className="peakSearchSubmit" type="submit">
+                          {t("Search", "جست‌وجو")}
                         </button>
                       </form>
-                      <div className="spacer" />
-                      <Icon
-                        icon={Hand}
-                        title={t("Pan", "جابه‌جایی نمودار")}
-                        on={pan}
-                        action={() => Pan(!pan)}
-                      />
-                      {hasPeaks && (
-                        <>
-                          {" "}
-                          <Icon
-                            icon={ScanLine}
-                            title={t("Smoothing overlay", "لایهٔ هموارشده")}
-                            on={filter}
-                            action={() => FilterTrace(!filter)}
-                          />
-                          <input
-                            title={t("Trace height", "ارتفاع نمودار")}
-                            aria-label="Gain"
-                            type="range"
-                            min=".4"
-                            max="3"
-                            step=".1"
-                            value={gain}
-                            onChange={(e) => G(+e.target.value)}
-                          />
-                        </>
-                      )}
-                      <Icon
-                        icon={Minus}
-                        title={t("Zoom out", "کوچک‌نمایی")}
-                        action={() => zoom(1)}
-                      />
-                      <small>{count} bp</small>
-                      <Icon
-                        icon={Plus}
-                        title={t("Zoom in", "بزرگ‌نمایی")}
-                        action={() => zoom(-1)}
-                      />
+                      <div className="peakNavigation">
+                        <Icon
+                          icon={Hand}
+                          title={t("Pan", "جابه‌جایی نمودار")}
+                          on={pan}
+                          action={() => Pan(!pan)}
+                        />
+                        <Icon
+                          icon={Minus}
+                          title={t("Zoom out", "کوچک‌نمایی")}
+                          action={() => zoom(1)}
+                        />
+                        <small>{count} bp</small>
+                        <Icon
+                          icon={Plus}
+                          title={t("Zoom in", "بزرگ‌نمایی")}
+                          action={() => zoom(-1)}
+                        />
+                      </div>
                     </div>
+                    {matches && (
+                      <div className="dnaMatches" dir={fa ? "rtl" : "ltr"}>
+                        <select
+                          aria-label={t("Search in", "جست‌وجو در")}
+                          value={matches.scope}
+                          onChange={(e) =>
+                            searchDNA(matches.term, e.target.value)
+                          }
+                        >
+                          {Object.keys(sourceNames)
+                            .filter(
+                              (k) =>
+                                (k !== "two" || a.other) && (k !== "ref" || r),
+                            )
+                            .map((k) => (
+                              <option key={k} value={k}>
+                                {sourceNames[k]}
+                              </option>
+                            ))}
+                        </select>
+                        {currentMatch ? (
+                          <>
+                            <button
+                              aria-label={t("Previous match", "تطابق قبلی")}
+                              onClick={() => moveMatch(-1)}
+                            >
+                              <ChevronLeft size={15} />
+                            </button>
+                            <bdi dir="ltr" role="status">
+                              {matches.n + 1} / {matches.list.length}
+                            </bdi>
+                            <button
+                              aria-label={t("Next match", "تطابق بعدی")}
+                              onClick={() => moveMatch(1)}
+                            >
+                              <ChevronRight size={15} />
+                            </button>
+                            <button
+                              className="matchPosition"
+                              onClick={() => moveMatch(0)}
+                            >
+                              <bdi dir="ltr">
+                                {coordinate(cols[currentMatch.start], r)}
+                                {currentMatch.end !== currentMatch.start
+                                  ? " – " +
+                                    coordinate(cols[currentMatch.end], r)
+                                  : ""}
+                              </bdi>
+                            </button>
+                            <span>
+                              {currentMatch.sources
+                                .map((k) => sourceNames[k])
+                                .join(" + ")}{" "}
+                              ·{" "}
+                              {currentMatch.reverse
+                                ? t("Reverse complement", "مکمل معکوس")
+                                : t("Direct", "مستقیم")}
+                            </span>
+                          </>
+                        ) : (
+                          <span role="status">
+                            {r
+                              ? t(
+                                  "No match in aligned coverage. Try full read for unmapped bases.",
+                                  "در محدودهٔ هم‌تراز پیدا نشد. برای بازهای خارج از پوشش، خوانش کامل را بررسی کنید.",
+                                )
+                              : t("Sequence not found", "توالی پیدا نشد")}
+                          </span>
+                        )}
+                        <button
+                          className="clearDNA"
+                          aria-label={t("Clear search", "پاک کردن جست‌وجو")}
+                          onClick={() => {
+                            Z("");
+                            setMatches(null);
+                          }}
+                        >
+                          <X size={15} />
+                        </button>
+                      </div>
+                    )}
                     <div className="selectbar">
                       <button
                         className="positionBtn"
@@ -1635,7 +1764,11 @@ function App() {
                           document.querySelector(".inspector")?.scrollTo(0, 0);
                         }}
                       >
-                        <bdi>{coordinate(c, r)}</bdi>{" "}
+                        <bdi>
+                          {proposed?.c?.split(":").pop() ||
+                            proposed?.g?.split(":").pop() ||
+                            coordinate(c, r)}
+                        </bdi>{" "}
                         {idx !== end && (
                           <span>{Math.abs(idx - end) + 1} bp</span>
                         )}
@@ -1667,7 +1800,6 @@ function App() {
                                   "برای انتخاب بازه روی بازها بکشید",
                                 )}
                       </small>
-                      <div className="spacer" />
                       {items.length > 0 && (
                         <div
                           className="skip"
@@ -1695,94 +1827,125 @@ function App() {
                         </div>
                       )}
                     </div>
-                    <Trace
-                      key={id}
-                      {...{
-                        record: a,
-                        corrections: history.now,
-                        showInspector: () => R(true),
-                        index: idx,
-                        end,
-                        select,
-                        first,
-                        panBy,
-                        panTo,
-                        count,
-                        zoom,
-                        gain,
-                        hide,
-                        filter,
-                        pan,
-                        fa,
-                      }}
-                    />
-                    <div className="overview">
-                      <Icon
-                        icon={ChevronLeft}
-                        title={
-                          preserve
-                            ? t("Pan left", "حرکت به چپ")
-                            : t("Previous base", "باز قبلی")
-                        }
-                        action={() => stepBase(-1)}
-                      />
-                      <div
-                        className="quality"
-                        title={t(
-                          "Move the view without changing selection",
-                          "حرکت نمودار بدون تغییر انتخاب",
-                        )}
-                        onPointerDown={(e) => {
-                          if (e.button !== 0) return;
-                          e.currentTarget.setPointerCapture(e.pointerId);
-                          seekView(e);
+                    <div className="traceWithGain">
+                      {peakGain(gain, G)}
+                      <Trace
+                        key={id}
+                        {...{
+                          record: a,
+                          corrections: history.now,
+                          showInspector: () => {
+                            if (!focus) R(true);
+                          },
+                          index: idx,
+                          end,
+                          select,
+                          first,
+                          panBy,
+                          panTo,
+                          count,
+                          zoom,
+                          gain,
+                          hide,
+                          filter,
+                          pan,
+                          fa,
                         }}
-                        onPointerMove={(e) => {
-                          if (e.currentTarget.hasPointerCapture(e.pointerId))
-                            seekView(e);
-                        }}
-                      >
-                        {cols.map((v, i) => (
-                          <i
-                            key={i}
-                            style={{
-                              opacity: v.outsideQC ? 0.4 : 1,
-                              background: qColor(v.one?.q),
-                              height:
-                                (v.one?.q > 0
-                                  ? Math.min(100, 35 + v.one.q)
-                                  : 20) + "%",
-                            }}
-                          />
-                        ))}
-                        <div
-                          className="viewWindow"
-                          style={{
-                            left: (100 * first) / cols.length + "%",
-                            width: (100 * visible) / cols.length + "%",
-                          }}
-                        />
-                        <div
-                          className="selectedWindow"
-                          style={{
-                            left:
-                              (100 * Math.min(idx, end)) / cols.length + "%",
-                            width:
-                              (100 * (Math.abs(idx - end) + 1)) / cols.length +
-                              "%",
-                          }}
-                        />
-                      </div>
-                      <Icon
-                        icon={ChevronRight}
-                        title={
-                          preserve
-                            ? t("Pan right", "حرکت به راست")
-                            : t("Next base", "باز بعدی")
-                        }
-                        action={() => stepBase(1)}
                       />
                     </div>
+                    {mapVisible && (
+                      <div className="overview">
+                        <Icon
+                          icon={ChevronLeft}
+                          title={
+                            preserve
+                              ? t("Pan left", "حرکت به چپ")
+                              : t("Previous base", "باز قبلی")
+                          }
+                          action={() => stepBase(-1)}
+                        />
+                        <div
+                          className="quality"
+                          title={t(
+                            "Move the view without changing selection",
+                            "حرکت نمودار بدون تغییر انتخاب",
+                          )}
+                          onPointerDown={(e) => {
+                            if (e.button !== 0) return;
+                            e.currentTarget.setPointerCapture(e.pointerId);
+                            seekView(e);
+                          }}
+                          onPointerMove={(e) => {
+                            if (e.currentTarget.hasPointerCapture(e.pointerId))
+                              seekView(e);
+                          }}
+                        >
+                          {cols.map((v, i) => (
+                            <i
+                              key={i}
+                              style={{
+                                opacity: v.outsideQC ? 0.4 : 1,
+                                background: qColor(v.one?.q),
+                                height:
+                                  (v.one?.q > 0
+                                    ? Math.min(100, 35 + v.one.q)
+                                    : 20) + "%",
+                              }}
+                            />
+                          ))}
+                          <div
+                            className="viewWindow"
+                            style={{
+                              left: (100 * first) / cols.length + "%",
+                              width: (100 * visible) / cols.length + "%",
+                            }}
+                          />
+                          <div
+                            className="selectedWindow"
+                            style={{
+                              left:
+                                (100 * Math.min(idx, end)) / cols.length + "%",
+                              width:
+                                (100 * (Math.abs(idx - end) + 1)) /
+                                  cols.length +
+                                "%",
+                            }}
+                          />
+                        </div>
+                        <Icon
+                          icon={ChevronRight}
+                          title={
+                            preserve
+                              ? t("Pan right", "حرکت به راست")
+                              : t("Next base", "باز بعدی")
+                          }
+                          action={() => stepBase(1)}
+                        />
+                      </div>
+                    )}
+                    <button
+                      className="pilotSummary"
+                      dir={fa ? "rtl" : "ltr"}
+                      onClick={() => R(!right)}
+                      aria-expanded={right}
+                    >
+                      <bdi dir="ltr">
+                        {proposed?.c?.split(":").pop() ||
+                          proposed?.g?.split(":").pop() ||
+                          coordinate(c, r)}
+                      </bdi>
+                      {regionLabel(c, t) && (
+                        <span className="svRegion">{regionLabel(c, t)}</span>
+                      )}
+                      {selectedZygosity && <span>{selectedZygosity}</span>}
+                      <small dir="ltr">{readScores(a, c)}</small>
+                      <strong>
+                        {right
+                          ? t("Close details", "بستن جزئیات")
+                          : t("Review site", "بررسی جایگاه")}{" "}
+                        <PanelRight size={14} />
+                      </strong>
+                    </button>
                     <div className="foot">
                       <small dir={fa ? "rtl" : "ltr"}>
                         {t("Base", "باز")}{" "}
@@ -1800,8 +1963,10 @@ function App() {
                             "باز خوانده‌شده با مرجع متفاوت است. کیفیت و پیک‌ها را بررسی کنید.",
                           )}
                         >
-                          <i aria-hidden="true" />
-                          {t("Differs from REF", "تفاوت با مرجع")}
+                          <span className="differenceSymbol" aria-hidden="true">
+                            ≠
+                          </span>
+                          {t("Base differs from reference", "اختلاف باز با مرجع")}
                         </small>
                       )}
                       <small dir={fa ? "rtl" : "ltr"}>
@@ -1815,192 +1980,11 @@ function App() {
                     </div>
                   </section>
                 </div>
-                <Results
-                  t={t}
-                  fa={fa}
-                  tab={tab}
-                  choose={openTab}
-                  mode={resultsMode}
-                  setMode={setResultsMode}
-                  count={vars.length}
-                  filtered={items.length}
-                  reviewCount={currentLog.length}
-                  status={status}
-                  setStatus={S}
-                >
-                  {tab === "Variants" && (
-                    <div className="scroll">
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>{t("Read", "باز")}</th>
-                            <th>HGVS</th>
-                            <th>{t("Zygosity", "زیگوسیتی")}</th>
-                            <th>{t("Protein", "پروتئین")}</th>
-                            <th>{t("Signal", "شواهد")}</th>
-                            <th>{t("Status", "وضعیت")}</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {items.map((v, i) => (
-                            <tr
-                              key={i}
-                              className={here === v ? "now" : ""}
-                              onClick={() => navigate(v)}
-                            >
-                              <td>
-                                {cols[v.p - cols[0].p]?.one?.i + 1 || "–"}
-                              </td>
-                              <td>
-                                <button className="plain" dir="ltr">
-                                  {v.c?.split(":").pop() ||
-                                    v.flankAlias ||
-                                    v.g?.split(":").pop() ||
-                                    "—"}
-                                </button>
-                                {v.flankAlias && (
-                                  <small className="flankGenome" dir="ltr">
-                                    {v.g.split(":").pop()}
-                                  </small>
-                                )}
-                              </td>
-                              <td className="zygoCell" dir={fa ? "rtl" : "ltr"}>
-                                {zygosityText(v.zygosity, fa)}
-                              </td>
-                              <td dir="ltr">{v.protein || "—"}</td>
-                              <td>
-                                {v.mixedDeletion
-                                  ? t(
-                                      v.reason,
-                                      "حذف احتمالی " + (v.r - v.p) + " بازی",
-                                    )
-                                  : v.mixedIndel
-                                    ? t(
-                                        v.reason,
-                                        v.r === v.p
-                                          ? "درج مختلط احتمالی"
-                                          : "حذف و درج مختلط احتمالی",
-                                      )
-                                    : v.overlapMixed
-                                      ? t("Mixed region · ", "ناحیهٔ مختلط · ") +
-                                        signalLabel(v.reason, fa)
-                                      : signalLabel(v.reason, fa)}
-                              </td>
-                              <td>
-                                <span
-                                  className={"pill " + v.status.split(" ")[0]}
-                                >
-                                  {statusText(prior(v)?.state || v.status, fa)}
-                                </span>
-                                {v.priority && v.priority !== "Check" && (
-                                  <small
-                                    className={"evidenceTag " + v.priority}
-                                  >
-                                    {statusText(v.priority, fa)}
-                                  </small>
-                                )}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                      {!items.length && (
-                        <p>
-                          {r
-                            ? t(
-                                "No flags in this view. This does not exclude variation.",
-                                "در این فهرست علامتی نیست. وجود تغییر رد نمی‌شود.",
-                              )
-                            : t(
-                                "Choose a matching reference.",
-                                "مرجع مناسب انتخاب کن.",
-                              )}
-                        </p>
-                      )}
-                    </div>
-                  )}
-                  {tab === "QC" && <Quality {...{ a, current, t, fa }} />}
-                  {tab === "Coverage" && (
-                    <div className="pad" dir={fa ? "rtl" : "ltr"}>
-                      <TargetCoverage
-                        targets={a.targets}
-                        t={t}
-                        onJump={(p) => jump(p - cols[0].p)}
-                      />
-                      {info("GRCh", r?.build)}
-                      {info(
-                        t("Aligned interval", "بازهٔ هم‌تراز"),
-                        r && r.chrom + " " + cols[0].g + " – " + cols.at(-1).g,
-                      )}
-                      {(["KRAS", "NRAS"].includes(r?.gene)
-                        ? [12, 13, 59, 61, 117, 146]
-                        : r?.gene === "BRAF"
-                          ? [600]
-                          : [
-                              ...new Set(
-                                cols
-                                  .filter((v) => v.region === "Exon")
-                                  .map((v) => v.e),
-                              ),
-                            ]
-                      ).map((n) => {
-                        let list = cols.filter((v) =>
-                          v.hot
-                            ? v.cod === n
-                            : v.e === n &&
-                              v.region === "Exon" &&
-                              !["KRAS", "NRAS", "BRAF"].includes(r?.gene),
-                        );
-                        return (
-                          <button
-                            key={n}
-                            disabled={!list.length}
-                            onClick={() => jump(list[0].p - cols[0].p)}
-                          >
-                            {["KRAS", "NRAS", "BRAF"].includes(r.gene)
-                              ? t("Codon ", "کدون ")
-                              : t("Exon ", "اگزون ")}
-                            {n} ·{" "}
-                            {list.length
-                              ? list.filter(
-                                  (v) => v.one?.q >= 20 && v.two?.q >= 20,
-                                ).length +
-                                "/" +
-                                (list[0].hot ? 3 : list.length) +
-                                t(" paired Q20", " با Q20 در دو جهت")
-                              : t("Uncovered", "بدون پوشش")}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                  {tab === "History" && (
-                    <div className="pad" dir={fa ? "rtl" : "ltr"}>
-                      {currentLog.length
-                        ? currentLog.map((v) => (
-                            <article className="reviewRow" key={v.n}>
-                              <span className="pill">
-                                {statusText(v.state, fa)}
-                              </span>
-                              <bdi dir="ltr">
-                                {v.record?.c || v.record?.flankAlias || v.gPos}
-                              </bdi>
-                              <small dir="ltr">{v.time}</small>
-                              {v.note && <p dir="auto">{v.note}</p>}
-                            </article>
-                          ))
-                        : t(
-                            "No reviews saved for this read.",
-                            "برای این خوانش هنوز بازبینی ثبت نشده است.",
-                          )}
-                    </div>
-                  )}
-                </Results>
               </div>
             )}
           </main>
           {right && a && (
-            <aside className="inspector">
+            <aside className="inspector svInspector" dir={fa ? "rtl" : "ltr"}>
               <div className="heading">
                 <Microscope size={17} />
                 <b>{t("Inspector", "بررسی جایگاه")}</b>
@@ -2017,318 +2001,27 @@ function App() {
                     idx,
                     end,
                     kind,
-                    alt,
                     proposed,
-                    selectedZygosity,
-                    change,
                     msg: M,
                     openRef: () => D("refs"),
-                    showAligned: () => load(id),
-                    setAlt: (v) =>
-                      change(
-                        kind === "Auto"
-                          ? idx === end && v.length <= 1
-                            ? "Substitution"
-                            : "Delins"
-                          : kind,
-                        v,
-                      ),
+                    showAligned: () => showReadView(false),
                   }}
                 />
-                <details
-                  className="details baseEditor"
-                  dir={fa ? "rtl" : "ltr"}
-                >
-                  <summary>
-                    {t("Base edits & bookmarks", "ویرایش باز و نشانک")}{" "}
-                    {marks.some((z) => z.key === markKey) ? "★" : ""}
-                  </summary>
-                  <div className="actionRow">
-                    <button onClick={bookmark}>
-                      {marks.some((z) => z.key === markKey)
-                        ? t("Remove bookmark", "حذف نشانک")
-                        : t("Bookmark", "نشان‌گذاری")}{" "}
-                      · B
-                    </button>
-                    {c.one && (
-                      <select
-                        aria-label="Edit base call"
-                        value={
-                          history.now[c.one.i]
-                            ? a.rev
-                              ? reverseComplement(history.now[c.one.i])
-                              : history.now[c.one.i]
-                            : ""
-                        }
-                        onChange={(e) => editBase(e.target.value)}
-                      >
-                        <option value="">
-                          {t("Original", "اصلی")} {c.one.b}
-                        </option>
-                        {[...bases, "N"]
-                          .filter((b) => b !== c.one.b)
-                          .map((b) => (
-                            <option key={b}>{b}</option>
-                          ))}
-                      </select>
-                    )}
-                    <button
-                      disabled={!history.past.length}
-                      onClick={() => editBase("undo")}
-                    >
-                      {t("Undo", "واگرد")}
-                    </button>
-                    <button
-                      disabled={!history.future.length}
-                      onClick={() => editBase("redo")}
-                    >
-                      {t("Redo", "بازانجام")}
-                    </button>
-                    <button
-                      disabled={!Object.keys(history.now).length}
-                      onClick={() =>
-                        save(
-                          "edited.fa",
-                          ">edited_" +
-                            id.slice(0, 8) +
-                            "\n" +
-                            Array.from(
-                              a.d.s,
-                              (b, i) => history.now[i] || b,
-                            ).join("") +
-                            "\n",
-                        )
-                      }
-                    >
-                      {t("Edited FASTA", "FASTA ویرایش‌شده")}
-                    </button>
-                  </div>
-                  <small>
-                    {t(
-                      "Edits are marked in purple. Calls and Q use original data. Save via Projects. Alt+Shift+A/R accepts/rejects a finding.",
-                      "ویرایش بنفش است. تحلیل و Q بر پایهٔ فایل اصلی می‌مانند. از «پروژه‌ها» ذخیره کنید. پذیرش و رد پیشنهاد با Alt+Shift+A/R.",
-                    )}
-                  </small>
-                </details>
-                {r && (
-                  <Examiner
-                    key={[id, refkey, c.p, proposed?.g].join("/")}
-                    {...{ a, i: idx, end, v: proposed, api, t, fa, save }}
-                  />
-                )}
-                {proposed?.artifacts?.map((code) => (
-                  <small key={code} className="qcAlert">
-                    {t("Possible artifact", "احتمال آرتیفکت")} ·{" "}
-                    {
-                      {
-                        spike: t("Spike", "پیک سوزنی"),
-                        broad: t(
-                          "Broad signal / dye blob",
-                          "سیگنال پهن یا لکهٔ رنگی",
-                        ),
-                        channels: t("Channel overlap", "هم‌پوشانی کانال‌ها"),
-                      }[code]
-                    }
-                  </small>
-                ))}
                 <Annotation
                   key={id + "/" + refkey + "/" + proposed?.g}
                   v={proposed}
                   {...{ r, t, fa, api }}
                 />
-                {!selectedZygosity && vWarn(c, a, t)}
-                {r && (
-                  <details className="details">
-                    <summary>
-                      {t("Position details", "جزئیات جایگاه")}{" "}
-                      <bdi>
-                        {r?.chrom} {c.g}
-                      </bdi>
-                    </summary>
-                    {info(r.build, r.chrom + ":" + c.g)}
-                    {info(t("Transcript", "رونوشت"), r.tx)}
-                    {c.region && info(c.region, c.e)}
-                    {c.utr && info(t("Region", "ناحیه"), c.utr)}
-                    {info(
-                      c.flank
-                        ? t("Flanking position", "موقعیت خارج رونوشت")
-                        : t("Position", "جایگاه"),
-                      coordinate(c, r),
-                    )}
-                    {info(t("Codon", "کدون"), c.cod && c.aa + " " + c.cod)}
-                    {info(
-                      t("Consensus · Q20", "توافق بازها · Q20"),
-                      c.consensus,
-                    )}
-                    {r.gene === "HBB" &&
-                      c.cod > 1 &&
-                      info("β mature", c.cod - 1)}
-                  </details>
-                )}
-                <details className="details peakDetails" key={id}>
-                  <summary>
-                    {t("Peak heights", "ارتفاع پیک‌ها")}{" "}
-                    <bdi dir="ltr">{readScores(a, c)}</bdi>
-                  </summary>
-                  <small dir={fa ? "rtl" : "ltr"}>
-                    {t(
-                      "Second / strongest channel by height · not VAF",
-                      "H₂/H₁ نسبت ارتفاع سیگنال دوم به قوی‌ترین سیگنال است. این نسبت با VAF فرق دارد.",
-                    )}
-                  </small>
-                  {[c.one, c.two].map(
-                    (v, j) =>
-                      v && (
-                        <div key={j} className="signal">
-                          <div>
-                            <b>
-                              {(j ? a.other : a.d).dir} · {v.i + 1}
-                            </b>{" "}
-                            <small>{qText(v.q)}</small>
-                            <div className="spacer" />
-                            <small>
-                              {v.height[0]?.[1] > 0
-                                ? "H₂/H₁ · " + (100 * v.ratio).toFixed(1) + "%"
-                                : ""}
-                            </small>
-                          </div>
-                          {v.height.map(([b, h]) => (
-                            <div key={b}>
-                              <b style={{ color: color(b) }}>{b}</b>
-                              <div className="meter">
-                                <div
-                                  style={{
-                                    width:
-                                      (100 * h) / Math.max(v.height[0][1], 1) +
-                                      "%",
-                                    background: color(b),
-                                  }}
-                                />
-                              </div>
-                              <small>{h}</small>
-                            </div>
-                          ))}
-                          {!v.height.length && (
-                            <small>
-                              {t(
-                                "Height unavailable",
-                                "ارتفاع قابل اندازه‌گیری نیست",
-                              )}
-                            </small>
-                          )}
-                          {selectedZygosity?.reads[j]?.relativeHeight !=
-                            null && (
-                            <small dir={fa ? "rtl" : "ltr"}>
-                              {t(
-                                "Second peak / nearby median",
-                                "پیک دوم به میانهٔ اطراف",
-                              )}{" "}
-                              ·{" "}
-                              <bdi>
-                                {
-                                  +(
-                                    selectedZygosity.reads[j].relativeHeight *
-                                    100
-                                  ).toFixed(1)
-                                }
-                                %
-                              </bdi>
-                            </small>
-                          )}
-                          {selectedZygosity?.reads[j]?.background != null && (
-                            <small dir={fa ? "rtl" : "ltr"}>
-                              {t(
-                                "Median nearby ratio",
-                                "میانهٔ نسبت در اطراف باز",
-                              )}{" "}
-                              ·{" "}
-                              <bdi>
-                                {
-                                  +(
-                                    selectedZygosity.reads[j].background * 100
-                                  ).toFixed(1)
-                                }
-                                %
-                              </bdi>{" "}
-                              ({selectedZygosity.reads[j].samples}{" "}
-                              {t("bases", "باز")})
-                            </small>
-                          )}
-                        </div>
-                      ),
-                  )}
-                </details>
-                <h4>{t("Review", "نظر کارشناس")}</h4>
-                {prev && (
-                  <p>
-                    {prev.state} · {prev.note}
-                  </p>
-                )}
-                {revNote && (
-                  <small className="desc">
-                    {t(
-                      "Unsaved note · kept in this tab until reload",
-                      "یادداشت ثبت نشده و تا بازخوانی صفحه در همین زبانه می‌ماند.",
-                    )}
-                  </small>
-                )}
-                <textarea
-                  aria-label="Review note"
-                  placeholder={t("Review note…", "یادداشت کارشناس")}
-                  value={revNote}
-                  onChange={(e) => N(e.target.value)}
-                />
-                <div className="decisions">
-                  {(kind === "Auto"
-                    ? ["Accepted", "Rejected", "Noise", "No call", "Pending"]
-                    : ["Hypothesis"]
-                  ).map((z, i) => (
-                    <button
-                      disabled={
-                        (z === "Accepted" &&
-                          (!proposed?.syntax ||
-                            proposed.status === "No call")) ||
-                        (kind !== "Auto" && !draft)
-                      }
-                      key={z}
-                      className={i === 0 ? "primary" : ""}
-                      onClick={() => review(z).catch(tell)}
-                    >
-                      {fa
-                        ? {
-                            Accepted: "پذیرش",
-                            Rejected: "رد",
-                            Noise: "نویز",
-                            "No call": "نامشخص",
-                            Pending: "در انتظار",
-                            Hypothesis: "ذخیره فرضیه",
-                          }[z]
-                        : z}
-                    </button>
-                  ))}
-                </div>
               </div>
             </aside>
           )}
         </div>
       )}
-      <footer>
+      <footer dir={fa ? "rtl" : "ltr"}>
         <span>
-          <button
-            className="aboutVersion"
-            title={modalTitle.about}
-            aria-label={modalTitle.about}
-            onClick={() => D("about")}
-          >
-            {t("About", "درباره")} <bdi dir="ltr">v{release.version}</bdi>
-          </button>
+          <bdi dir="ltr">v{release.version}</bdi>{" "}
           ● &nbsp;{" "}
           {t("For Research Use Only (RUO).", "فقط برای استفادهٔ پژوهشی (RUO).")}
-        </span>
-        <span dir={fa ? "rtl" : "ltr"}>
-          {reads.length} {t(reads.length === 1 ? "read" : "reads", "خوانش")} ·{" "}
-          {project.log.length}{" "}
-          {t(project.log.length === 1 ? "review" : "reviews", "بازبینی")}
         </span>
       </footer>
       {panel === "refs" && (
@@ -2340,14 +2033,11 @@ function App() {
               : current && a?.choice
                 ? { ...current, choice: a.choice }
                 : current,
-            active,
             incoming,
-            preset:
-              incoming && !incoming.archive
-                ? { ...preset, kind: "single" }
-                : preset,
+            analysisMode,
+            setAnalysisMode,
+            preset: incoming ? automatic : preset,
             matched: incoming ? null : r,
-            recovery: !incoming && a && !r && !a.raw ? a : null,
             t,
             fa,
             api,
@@ -2355,11 +2045,6 @@ function App() {
           }}
           close={() => {
             setIncoming(null);
-            if (
-              preset.kind === "panel" &&
-              !project.panels.some((p) => p.id === preset.id)
-            )
-              setPreset(automatic);
             D("");
           }}
           apply={applyChoice}
@@ -2368,12 +2053,13 @@ function App() {
       {panel && panel !== "refs" && (
         <div
           className="overlay"
+          dir={fa ? "rtl" : "ltr"}
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) D("");
           }}
         >
           <div
-            className="modal"
+            className={panel === "reports" ? "modal pngModal" : "modal"}
             role="dialog"
             aria-modal="true"
             aria-label={modalTitle[panel]}
@@ -2384,6 +2070,100 @@ function App() {
               <Icon icon={X} title="Close" action={() => D("")} />
             </div>
             <div className="pad">
+              {panel === "prefs" && (
+                <section className="pilotPrefs" dir={fa ? "rtl" : "ltr"}>
+                  <h3>{t("Appearance", "ظاهر برنامه")}</h3>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={night}
+                      onChange={() => theme(!night)}
+                    />
+                    {t("Dark theme", "تم تیره")}
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={darkPlot}
+                      onChange={() => {
+                        pref("darkPlot", darkPlot ? "no" : "yes");
+                        setDarkPlot(!darkPlot);
+                      }}
+                    />
+                    {t("Dark trace in focus mode", "نمودار تیره در حالت تمرکز")}
+                  </label>
+                  <h3>{t("Chromatogram", "کروماتوگرام")}</h3>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={mapVisible}
+                      onChange={() => {
+                        pref("overview", mapVisible ? "no" : "yes");
+                        setMapVisible(!mapVisible);
+                      }}
+                    />
+                    {t("Quality overview", "نوار کیفیت خوانش")}
+                  </label>
+                  {a && hasPeaks && (
+                    <>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={filter}
+                          onChange={() => FilterTrace(!filter)}
+                        />
+                        {t("Smoothing overlay", "لایهٔ هموارشده")}
+                      </label>
+                      <div className="channels">
+                        {t("Channels", "کانال‌ها")}{" "}
+                        {bases.map((b) => (
+                          <button
+                            key={b}
+                            className="base"
+                            style={{
+                              color: color(b),
+                              opacity: hide.includes(b) ? 0.32 : 1,
+                            }}
+                            onClick={() =>
+                              H(
+                                hide.includes(b)
+                                  ? hide.filter((x) => x !== b)
+                                  : [...hide, b],
+                              )
+                            }
+                          >
+                            <i />
+                            {b}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                  <h3>{t("Analysis", "تحلیل")}</h3>
+                  {current && (
+                    <button onClick={() => D("settings")}>
+                      <SlidersHorizontal size={16} />
+                      {t(
+                        "Read settings and thresholds",
+                        "تنظیم خوانش و آستانه‌ها",
+                      )}
+                    </button>
+                  )}
+                  <button onClick={() => D("refs")}>
+                    <Database size={16} />
+                    {modalTitle.refs}
+                  </button>
+                  {a && current && (
+                    <button onClick={() => D("quality")}>
+                      {modalTitle.quality}
+                    </button>
+                  )}
+                  <button className="prefsAbout" onClick={() => D("about")}>
+                    <Info size={16} />
+                    {modalTitle.about}
+                  </button>
+                </section>
+              )}
               {panel === "pairing" && current && a && (
                 <PairReads
                   {...{ current, reads, a, api, t }}
@@ -2397,44 +2177,64 @@ function App() {
               )}
               {panel === "about" && (
                 <section className="aboutRelease" dir={fa ? "rtl" : "ltr"}>
-                  <strong dir="ltr">SangerVision · v{release.version}</strong>
-                  <ResearchNotice fa={fa} />
-                  <div dir="ltr">
-                    Apache License 2.0 · © 2026 {release.developer}
+                  <div className="aboutProduct">
+                    <div className="aboutProductIcon" aria-hidden="true">
+                      <Dna size={25} />
+                    </div>
+                    <div>
+                      <strong className="aboutProductName">SangerVision</strong>
+                      <div className="aboutVersionInfo">
+                        <bdi dir="ltr">v{release.version}</bdi>
+                        <span>
+                          {t("Build", "ساخت")} <bdi dir="ltr">{release.build}</bdi>
+                        </span>
+                      </div>
+                    </div>
                   </div>
-                  <div>
-                    {t("Developer", "توسعه‌دهنده")} ·{" "}
-                    <bdi dir="ltr">{release.developer}</bdi>
+                  <div className="aboutDeveloper">
+                    <small>{t("Developer", "توسعه‌دهنده")}</small>
+                    <strong>
+                      {fa ? release.developerFa : release.developer}
+                    </strong>
+                    {fa && (
+                      <small>
+                        <bdi>{release.developer}</bdi>
+                      </small>
+                    )}
                   </div>
-                  <a
-                    dir="ltr"
-                    href={release.github}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    {release.github}
-                  </a>
-                  {release.email && (
-                    <a dir="ltr" href={"mailto:" + release.email}>
-                      {release.email}
+                  <div className="aboutLinks">
+                    <a
+                      href={release.github}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <span>
+                        {t("GitHub profile", "پروفایل GitHub")}
+                        <small>
+                          <bdi dir="ltr">@HamzehSalmani</bdi>
+                        </small>
+                      </span>
+                      <ExternalLink size={14} aria-hidden="true" />
                     </a>
-                  )}
+                    <a
+                      href={release.repository}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <span>{t("Source code", "کد منبع")}</span>
+                      <ExternalLink size={14} aria-hidden="true" />
+                    </a>
+                  </div>
+                  <ResearchNotice fa={fa} />
+                  <div className="aboutLegal">
+                    <small>
+                      <bdi dir="ltr">Apache License 2.0</bdi>
+                    </small>
+                    <small>
+                      <bdi dir="ltr">© 2026 {release.developer}</bdi>
+                    </small>
+                  </div>
                 </section>
-              )}
-              {panel === "batch" && (
-                <>
-                  <Batch
-                    {...{
-                      reads: active,
-                      t,
-                      api,
-                      load,
-                      save,
-                      close: () => D(""),
-                    }}
-                  />
-                  <Controls {...{ t, fa, api, reads, save }} />
-                </>
               )}
               {panel === "dash" && (
                 <Projects
@@ -2487,9 +2287,7 @@ function App() {
                       className="wide"
                       key={name}
                       onClick={() => {
-                        Run(name);
-                        Q("");
-                        L(true);
+                        setVariantsOpen(true);
                         D("");
                         load(reads.find((z) => z.batch === name).id);
                       }}
@@ -2521,12 +2319,14 @@ function App() {
               {panel === "settings" && current && (
                 <form
                   key={id}
-                  className="stack"
+                  className="stack readSettings"
                   onSubmit={async (e) => {
                     e.preventDefault();
-                    let x = Object.fromEntries(new FormData(e.currentTarget));
+                    const x = Object.fromEntries(new FormData(e.currentTarget));
                     try {
                       await api("meta", { ...x, id });
+                      if (x.mode && x.mode !== a?.mode)
+                        pref("analysisMode", x.mode);
                       await refresh();
                       D("");
                       Percent(0);
@@ -2540,31 +2340,22 @@ function App() {
                     {current.filename}
                   </bdi>
                   <label>
-                    {t("Batch", "سری")}
-                    <input name="batch" required defaultValue={current.batch} />
-                  </label>
-                  <label>
-                    {t("Sample group", "شناسهٔ نمونه")}
-                    <input name="group" required defaultValue={current.group} />
-                  </label>
-                  <label>
-                    {t("Alias", "نام مستعار")}
-                    <input name="note" defaultValue={current.note} />
-                  </label>
-                  <label>
-                    {t("Analysis mode", "حالت تحلیل")}
-                    <select name="mode" defaultValue={a?.mode}>
+                    {t("Analysis type", "نوع تحلیل")}
+                    <select
+                      name="mode"
+                      required
+                      defaultValue={modes.includes(a?.mode) ? a.mode : ""}
+                    >
+                      <option disabled value="">
+                        {t("Select type", "انتخاب نوع تحلیل")}
+                      </option>
                       {modes.map((v) => (
-                        <option key={v}>{v}</option>
+                        <option key={v} value={v}>
+                          {v === "Somatic" ? t(v, "سوماتیک") : t(v, "ژرم‌لاین")}
+                        </option>
                       ))}
                     </select>
                   </label>
-                  <small>
-                    {t(
-                      "Change the reference above the chromatogram.",
-                      "برای تغییر مرجع، روی نام مرجع بالای کروماتوگرام بزنید.",
-                    )}
-                  </small>
                   {project.pairing && (a?.ref || current.linked) ? (
                     <button type="button" onClick={() => D("pairing")}>
                       <Link2 size={14} />
@@ -2593,58 +2384,69 @@ function App() {
                       </label>
                     )
                   )}
-                  <button className="primary">
+                  <small>
+                    {t(
+                      "Change the reference above the chromatogram.",
+                      "برای تغییر مرجع، روی نام مرجع بالای کروماتوگرام بزنید.",
+                    )}
+                  </small>
+                  <button className="primary readSettingsSave">
                     {t("Save & realign", "ذخیره و هم‌ترازی مجدد")}
                   </button>
                 </form>
               )}
               {panel === "settings" && a?.ref && (
-                <div>
-                  <h4>
+                <section className="readSettingsThreshold">
+                  <h3 id="readThresholdHeading">
                     {a.hetScreen
                       ? t(
                           "HET threshold · single bases",
                           "آستانهٔ هتروزیگوت تک‌بازی",
                         )
                       : t("Secondary peak screen", "آستانهٔ پیک دوم")}
-                  </h4>
-                  <input
-                    aria-label="Peak threshold"
-                    type="range"
-                    min={a.hetScreen ? 25 : 5}
-                    max="70"
-                    value={pct || Math.round(a.threshold * 100)}
-                    onChange={(e) => Percent(+e.target.value)}
-                  />{" "}
-                  <bdi dir="ltr">{pct || Math.round(a.threshold * 100)}%</bdi>{" "}
-                  <button
-                    onClick={() => {
-                      const value = pct || Math.round(a.threshold * 100);
-                      load(
-                        id,
-                        {
-                          threshold:
-                            value === Math.round(a.defaultThreshold * 100)
-                              ? null
-                              : value / 100,
-                        },
-                        c.p,
-                      );
-                      D("");
-                    }}
-                  >
-                    {t("Re-screen", "غربال دوباره")}
-                  </button>
-                  <button
-                    className="plain"
-                    onClick={() => {
-                      load(id, {}, c.p);
-                      D("");
-                    }}
-                  >
-                    {t("Default", "پیش‌فرض")}{" "}
-                    <bdi>{Math.round(a.defaultThreshold * 100)}%</bdi>
-                  </button>
+                  </h3>
+                  <div className="thresholdControl">
+                    <input
+                      aria-label="Peak threshold"
+                      aria-labelledby="readThresholdHeading"
+                      type="range"
+                      min={a.hetScreen ? 25 : 5}
+                      max="70"
+                      value={pct || Math.round(a.threshold * 100)}
+                      onChange={(e) => Percent(+e.target.value)}
+                    />
+                    <bdi dir="ltr">{pct || Math.round(a.threshold * 100)}%</bdi>
+                  </div>
+                  <div className="thresholdActions">
+                    <button
+                      onClick={() => {
+                        const value = pct || Math.round(a.threshold * 100);
+                        load(
+                          id,
+                          {
+                            threshold:
+                              value === Math.round(a.defaultThreshold * 100)
+                                ? null
+                                : value / 100,
+                          },
+                          c.p,
+                        );
+                        D("");
+                      }}
+                    >
+                      {t("Re-screen", "غربال دوباره")}
+                    </button>
+                    <button
+                      className="plain"
+                      onClick={() => {
+                        load(id, {}, c.p);
+                        D("");
+                      }}
+                    >
+                      {t("Default", "پیش‌فرض")}{" "}
+                      <bdi>{Math.round(a.defaultThreshold * 100)}%</bdi>
+                    </button>
+                  </div>
                   <p>
                     {a.hetScreen &&
                       t(
@@ -2656,93 +2458,73 @@ function App() {
                       "فقط برای نمای فعلی. نسبت ارتفاع پیک‌ها آزمایشی است و معادل VAF نیست.",
                     )}
                   </p>
-                </div>
+                </section>
               )}
-              {panel === "history" &&
-                project.log.map((z) => (
-                  <button
-                    className="wide"
-                    key={z.n}
-                    onClick={() => {
+              {panel === "quality" && a && current && (
+                <Quality {...{ a, current, t, fa }} />
+              )}
+              {panel === "coverage" && a && r && (
+                <div className="coverageDetails">
+                  <TargetCoverage
+                    targets={a.targets}
+                    t={t}
+                    onJump={(p) => {
                       D("");
-                      load(z.id, { ref: z.ref }, z.p);
+                      jump(p - cols[0].p);
                     }}
-                  >
-                    <span>
-                      <bdi className="filename" dir="ltr">
-                        {reads.find((row) => row.id === z.id)?.filename}
-                      </bdi>
-                      <br />
-                      {z.sample} · {z.record.c || z.record.flankAlias || z.gPos}{" "}
-                      · {z.state} · {z.note} · {z.time}
-                    </span>
-                  </button>
-                ))}
-              {panel === "history" && !project.log.length && (
-                <p>{t("No reviews yet", "هنوز بازبینی ثبت نشده")}</p>
-              )}
-              {panel === "reports" && (
-                <div className="stack">
-                  <label>
-                    {t("Lab name", "نام آزمایشگاه")}
-                    <input
-                      value={lab}
-                      onChange={(e) => {
-                        Lab(e.target.value);
-                        pref("lab", e.target.value);
-                      }}
-                    />
-                  </label>
-                  <label>
-                    {t("Logo", "نشان")}
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg"
-                      onChange={(e) => {
-                        let f = e.target.files[0];
-                        if (!f || f.size > 350000) return tell("Max 350 KB");
-                        let reader = new FileReader();
-                        reader.onload = () => {
-                          Logo(reader.result);
-                          pref("logo", reader.result);
-                        };
-                        reader.readAsDataURL(f);
-                      }}
-                    />
-                  </label>
-                  {logo && (
-                    <button
-                      onClick={() => {
-                        Logo("");
-                        pref("logo", "");
-                      }}
-                    >
-                      {t("Remove logo", "حذف نشان")}
-                    </button>
-                  )}
-                  <Builder
-                    report={report}
-                    update={updateReport}
-                    write={writeReport}
                   />
-                  <h4>{t("Other formats", "سایر خروجی‌ها")}</h4>
-                  {["xlsx", "csv", "fa", "vcf", "cons"].map((z, i) => (
-                    <button key={z} onClick={() => exportData(z).catch(tell)}>
-                      <Download size={15} />
-                      {
-                        [
-                          "Excel · Findings + project QC & history",
-                          "CSV · Current findings",
-                          "FASTA · Original read",
-                          "VCF · Accepted calls only",
-                          "Consensus FASTA · ref columns, no insertions",
-                        ][i]
-                      }
-                    </button>
-                  ))}
-                  <button onClick={() => picture(true)}>PNG</button>
-                  <button onClick={() => picture(false)}>SVG</button>
+                  {info("GRCh", r?.build)}
+                  {info(
+                    t("Aligned interval", "بازهٔ هم‌تراز"),
+                    r && r.chrom + " " + cols[0].g + " – " + cols.at(-1).g,
+                  )}
+                  {(["KRAS", "NRAS"].includes(r?.gene)
+                    ? [12, 13, 59, 61, 117, 146]
+                    : r?.gene === "BRAF"
+                      ? [600]
+                      : [
+                          ...new Set(
+                            cols
+                              .filter((v) => v.region === "Exon")
+                              .map((v) => v.e),
+                          ),
+                        ]
+                  ).map((n) => {
+                    let list = cols.filter((v) =>
+                      v.hot
+                        ? v.cod === n
+                        : v.e === n &&
+                          v.region === "Exon" &&
+                          !["KRAS", "NRAS", "BRAF"].includes(r?.gene),
+                    );
+                    return (
+                      <button
+                        key={n}
+                        disabled={!list.length}
+                        onClick={() => {
+                          D("");
+                          jump(list[0].p - cols[0].p);
+                        }}
+                      >
+                        {["KRAS", "NRAS", "BRAF"].includes(r.gene)
+                          ? t("Codon ", "کدون ")
+                          : t("Exon ", "اگزون ")}
+                        {n} ·{" "}
+                        {list.length
+                          ? list.filter(
+                              (v) => v.one?.q >= 20 && v.two?.q >= 20,
+                            ).length +
+                            "/" +
+                            (list[0].hot ? 3 : list.length) +
+                            t(" paired Q20", " با Q20 در دو جهت")
+                          : t("Uncovered", "بدون پوشش")}
+                      </button>
+                    );
+                  })}
                 </div>
+              )}
+              {panel === "reports" && imageCapture && (
+                <PngExport capture={imageCapture} {...{ save, t, fa }} />
               )}
               {panel === "family" && a && (
                 <Compare {...{ a, c, reads, api, t, fa }} />
@@ -2886,14 +2668,14 @@ function App() {
         </div>
       )}
       {msg && (
-        <button className="toast" role="alert" onClick={() => M("")}>
+        <button
+          className="toast"
+          role="alert"
+          dir={fa ? "rtl" : "ltr"}
+          onClick={() => M("")}
+        >
           {msg} ×
         </button>
-      )}
-      {a && current && (
-        <div className="print">
-          <Report {...report} />
-        </div>
       )}
     </div>
   );

@@ -72,7 +72,7 @@ const assert = require("node:assert/strict");
     await q(".modal .reviewTool button").first().click();
     await q(".modal").getByText("انجام شد", { exact: true }).waitFor();
     await p.reload();
-    await q(".dropArea").waitFor();
+    await q(".navOpen").waitFor();
     await p.getByText("باز کردن پروژهٔ ذخیره‌شده").click();
     await q(".modal").getByText("باز کردن", { exact: true }).first().click();
     await q("#diagram").waitFor();

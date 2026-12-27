@@ -10,6 +10,10 @@ const calls = {
   "Not assessed": "ارزیابی نشده",
 };
 const agreements = {
+  dominantReview: [
+    "Matching dominant bases · review trace quality",
+    "باز غالب در دو جهت یکسان است · کیفیت پیک‌ها را بازبینی کنید",
+  ],
   channelsOnly: [
     "REF and ALT signals in both directions. Separate peaks could not be verified.",
     "سیگنال REF و ALT در هر دو جهت وجود دارد. تفکیک پیک‌ها قابل تأیید نیست.",
@@ -138,15 +142,108 @@ const reasons = {
     "در این جایگاه فقط پیک مرجع پشتیبانی می‌شود.",
   ],
 };
+function readPattern(z, fa) {
+  if (
+    z.call !== "Indeterminate" ||
+    z.agreement !== "insufficient" ||
+    z.reads?.length !== 2
+  )
+    return "";
+  const good = z.reads.filter((r) => ["both", "ref", "alt"].includes(r.state));
+  const poor = z.reads.find((r) => ["noise", "missing"].includes(r.state));
+  if (
+    good.length !== 1 ||
+    !poor ||
+    ![
+      "quality",
+      "primary",
+      "missing",
+      "gap",
+      "height",
+      "flanks",
+      "short",
+    ].includes(poor.reason) ||
+    z.reason !== poor.reason
+  )
+    return "";
+  const r = good[0];
+  if (!(r.q >= 20) || !r.refBase) return "";
+  if (r.state === "both" && !(r.hetLimit && r.peakRatio >= r.hetLimit))
+    return "";
+  const signal =
+    r.state === "both"
+      ? [r.refBase, r.altBase].join("/")
+      : r.state === "alt"
+        ? r.altBase
+        : r.refBase;
+  if (!signal) return "";
+  return fa
+    ? "الگوی تک‌جهت " + signal + " · زیگوسیتی نامشخص"
+    : "One read " + signal + " · indeterminate";
+}
 function label(z, fa) {
+  if (z.agreement === "single" && z.reads[0]?.dominantDeletion) {
+    if (z.call === "Possible HOM")
+      return fa
+        ? "هموزیگوت احتمالی · نیازمند خوانش مقابل"
+        : "Possible HOM ALT · opposite read needed";
+    return fa
+      ? "حذف غالب · زیگوسیتی نامشخص"
+      : "Dominant deletion · genotype unresolved";
+  }
+  const pattern = readPattern(z, fa);
+  if (pattern) return pattern;
+  if (z.agreement === "channelsOnly")
+    return fa
+      ? "دو سیگنال در هر دو جهت · زیگوسیتی نامشخص"
+      : "Two signals in both reads · indeterminate";
   return fa
     ? calls[z.call]
     : z.call === "Possible HOM"
       ? "Possible HOM ALT"
       : z.call;
 }
+export function shortZygosityText(z, fa) {
+  switch (z?.call) {
+    case "Compatible HET":
+      return fa ? "سازگار با هتروزیگوت" : "Compatible with HET";
+    case "Possible HOM":
+      return fa ? calls[z.call] : "Possible HOM ALT";
+    case "Possible HOM REF":
+    case "Possible HET":
+      return fa ? calls[z.call] : z.call;
+    default:
+      return "";
+  }
+}
+
 export function zygosityText(z, fa) {
   if (!z) return "—";
+  if (z.reads[0]?.dominantDeletion || readPattern(z, fa)) return label(z, fa);
+  if (z.call === "Indeterminate" && z.agreement !== "channelsOnly") {
+    const notes = {
+      overlap: ["Mixed indel region", "ناحیهٔ حذف یا درج مختلط"],
+      quality: ["Low base quality", "کیفیت پایین باز"],
+      conflict: ["Reads disagree", "اختلاف دو جهت"],
+      flanks: ["Adjacent peaks", "پیک‌های مجاور"],
+      background: ["Background noise", "نویز زمینه"],
+      pairRequired: ["Opposite read needed", "نیاز به خوانش مقابل"],
+      noCall: ["No call", "تغییر تأیید نشده"],
+      qc: ["QC only", "فقط هشدار کیفیت"],
+      third: ["Third signal", "سیگنال سوم"],
+    };
+    const note = notes[z.reason];
+    if (note) return label(z, fa) + " · " + note[fa ? 1 : 0];
+  }
+  if (
+    z.agreement === "dominantReview" ||
+    (z.call.startsWith("Possible HOM") && z.reason)
+  )
+    return (
+      label(z, fa) +
+      (fa ? " · بازبینی" : " · review") +
+      (z.agreement === "single" ? " · " + agreements.single[fa ? 1 : 0] : "")
+    );
   const single =
     z.agreement === "single" &&
     (z.call.startsWith("Possible") || z.call === "Low ALT");

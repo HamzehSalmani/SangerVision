@@ -46,6 +46,34 @@ def test_open_only_selected(client):
         other.post("/api/close")
 
 
+def test_close_read_keeps_other_reads_and_reviews(client):
+    first = {"files": ("first.scf", scf_bytes("ACTGACTG"))}
+    second = {"files": ("second.scf", scf_bytes("TGCATGCA"))}
+    one = client.post("/api/import", files=first).json()["first"]
+    two = client.post("/api/import", files=second).json()["first"]
+    assert client.post("/api/meta", json={"id": two, "mate": one}).is_success
+    assert client.post(
+        "/api/review", json={"id": one, "state": "Pending", "note": "Keep this review"}
+    ).is_success
+
+    with new_page() as other:
+        assert other.post("/api/import", files=first).json()["first"] == one
+        for _ in range(2):
+            response = client.post("/api/close-read", json={"id": one})
+            assert response.is_success
+            reads = response.json()["reads"]
+            assert [row["id"] for row in reads] == [two]
+            assert not reads[0]["partner"]
+        assert client.post("/api/inspect", json={"id": one}).status_code == 400
+        assert client.post("/api/inspect", json={"id": two}).is_success
+        assert other.post("/api/inspect", json={"id": one}).is_success
+        other.post("/api/close")
+
+    assert client.post("/api/import", files=first).json()["first"] == one
+    log = client.get("/api/project").json()["log"]
+    assert any(row["id"] == one and row["note"] == "Keep this review" for row in log)
+
+
 def test_refs():
     r = refs["hg38_NM_004985.5"]
     p = r.code[34]

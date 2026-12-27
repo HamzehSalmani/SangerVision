@@ -1,9 +1,24 @@
-import { Zygosity } from "./zygosity";
 import React from "react";
-import { Copy, Check, RotateCcw } from "lucide-react";
-import { bases, color } from "./trace";
+import { Copy, Check } from "lucide-react";
 
-import { coordinate } from "./coordinates";
+import { coordinate, regionLabel } from "./coordinates";
+
+export const variantStatuses = {
+  All: ["All", "همه"],
+  Candidate: ["Suggested", "پیشنهاد"],
+  Review: ["Review", "بررسی"],
+  Artifact: ["Possible artifact", "آرتیفکت؟"],
+  "No call": ["Uncertain", "نامشخص"],
+};
+
+export function variantCategory({ status, priority }) {
+  if (status === "No call" || priority === "Unusable") return "No call";
+  if (priority === "Artifact") return "Artifact";
+  if (status === "Review" || priority === "Check") return "Review";
+  if (status === "Candidate" || priority === "Strong") return "Candidate";
+  return "No call";
+}
+
 export function statusText(status, fa) {
   return fa
     ? {
@@ -23,15 +38,6 @@ export function statusText(status, fa) {
       }[status] || status
     : status;
 }
-const types = {
-  Auto: "پیشنهاد خودکار",
-  Substitution: "جایگزینی",
-  Deletion: "حذف",
-  Insertion: "درج",
-  Duplication: "تکرار",
-  Inversion: "وارونگی",
-  Delins: "حذف و درج",
-};
 export function Selection({
   t,
   fa,
@@ -40,11 +46,7 @@ export function Selection({
   idx,
   end,
   kind,
-  alt,
   proposed,
-  selectedZygosity,
-  change,
-  setAlt,
   msg,
   openRef,
   showAligned,
@@ -57,12 +59,12 @@ export function Selection({
   const [copied, setCopied] = React.useState("");
   const rows = [
     [t("Transcript", "رونوشت"), proposed?.c],
+    [t("Genome", "ژنوم"), proposed?.g],
+    [t("Protein", "پروتئین"), proposed?.protein],
     [
-      t("Flanking alias · gene strand", "نام رایج خارج رونوشت در جهت ژن"),
+      t("Flanking alias · gene strand", "نام خارج رونوشت در جهت ژن"),
       proposed?.flankAlias,
     ],
-    [t("Protein", "پروتئین"), proposed?.protein],
-    [t("Genome", "ژنوم"), proposed?.g],
     [t("Local", "محلی"), proposed?.local],
   ].filter(([, v]) => !!v);
   async function copy(value) {
@@ -74,9 +76,26 @@ export function Selection({
       msg(t("Select text to copy", "متن را برای کپی انتخاب کن"));
     }
   }
+  function copyRow([label, value]) {
+    return (
+      <button
+        title={t("Copy ", "کپی ") + value}
+        key={value}
+        onClick={() => copy(value)}
+      >
+        <span>
+          <small>{label}</small>
+          <bdi dir="ltr">{value}</bdi>
+        </span>
+        {copied === value ? <Check size={15} /> : <Copy size={14} />}
+      </button>
+    );
+  }
+  const displayCoordinate = (column) =>
+    column.flank && column.g ? "g." + column.g : coordinate(column, r);
   const pos =
-    coordinate(selection[0], r) +
-    (span > 1 ? " – " + coordinate(selection.at(-1), r) : "");
+    displayCoordinate(selection[0]) +
+    (span > 1 ? " – " + displayCoordinate(selection.at(-1)) : "");
   const refText =
     proposed && proposed.r === proposed.p
       ? "–"
@@ -86,22 +105,22 @@ export function Selection({
             .map((x) => x.base)
             .join("")
         : selection.map((x) => x.base).join("");
+  const category = proposed && variantCategory(proposed);
   const tag = manual
     ? t("Hypothesis", "تغییر فرضی")
-    : proposed
-      ? statusText(proposed.status, fa)
+    : category
+      ? t(...variantStatuses[category])
       : t("Selected", "انتخاب‌شده");
+  const tagClass = manual
+    ? "hypo"
+    : category === "No call"
+      ? "Uncertain"
+      : category || "";
   return (
     <section className="choice">
       <div className="titleline">
         <strong dir="ltr">{pos}</strong>
-        <span
-          className={
-            "pill " + (manual ? "hypo" : proposed?.status?.split(" ")[0] || "")
-          }
-        >
-          {tag}
-        </span>
+        <span className={"pill " + tagClass}>{tag}</span>
       </div>
       {!r ? (
         <div className="desc">
@@ -119,102 +138,20 @@ export function Selection({
         </div>
       ) : (
         <>
-          <div className="context" dir="ltr">
-            {r.gene} · {r.tx} {c.region && " · " + c.region + " " + c.e}
-            {c.cod ? " · " + c.aa + c.cod : ""}
-            {c.utr && <b className="utrLabel">{c.utr}</b>}
+          <div className="svSiteContext">
+            <bdi dir="ltr">
+              {r.gene} · {r.tx}
+            </bdi>
+            {regionLabel(c, t) && <span>{regionLabel(c, t)}</span>}
           </div>
-          {c.flank && span === 1 && (
-            <div className="flankContext" dir={fa ? "rtl" : "ltr"}>
+          {c.flankDistance != null && span === 1 && (
+            <p className="svFlankNote">
               {c.flankDistance}{" "}
-              {c.flank.startsWith("-")
-                ? t(
-                    "bases upstream of the transcript",
-                    "باز پیش از آغاز رونوشت",
-                  )
-                : t(
-                    "bases downstream of the transcript",
-                    "باز پس از پایان رونوشت",
-                  )}{" "}
-              · <bdi dir="ltr">g.{c.g}</bdi>
-              <small>
-                {t(
-                  "Outside the UTR. Use the genomic HGVS for reporting.",
-                  "این جایگاه خارج از UTR است. برای گزارش HGVS از نام ژنومی استفاده کنید.",
-                )}
-              </small>
-            </div>
+              {c.flankSide === "upstream" || c.flank?.startsWith("-")
+                ? t("bases before the transcript", "باز پیش از شروع رونوشت")
+                : t("bases after the transcript", "باز پس از پایان رونوشت")}
+            </p>
           )}
-          <div className="pickLabel">
-            <span>
-              {span === 1
-                ? t("Alternative base", "باز جایگزین")
-                : t("Selected range", "بازهٔ انتخابی")}
-            </span>
-            <button
-              className="plain"
-              onClick={() => change("Auto")}
-              disabled={!manual}
-            >
-              <RotateCcw size={13} />
-              {t("Reset", "بازنشانی")}
-            </button>
-          </div>
-          {span === 1 ? (
-            <div className="basepick">
-              {bases.map((b) => (
-                <button
-                  key={b}
-                  aria-label={b === c.base ? "REF " + b : "ALT " + b}
-                  aria-pressed={
-                    kind === "Substitution"
-                      ? alt === b
-                      : kind === "Auto" && proposed?.alt === b
-                  }
-                  disabled={c.base === b}
-                  style={{ "--base": color(b) }}
-                  onClick={() => change("Substitution", b)}
-                >
-                  {b}
-                  {c.base === b && <small>REF</small>}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <div className="selection">
-              {selection.map((x) => x.base).join("")}
-            </div>
-          )}
-          <div className="edit">
-            <select
-              aria-label="Change"
-              value={kind}
-              onChange={(e) => change(e.target.value)}
-            >
-              {Object.keys(types).map((k) => (
-                <option
-                  key={k}
-                  value={k}
-                  disabled={
-                    (span > 1 && k === "Substitution") ||
-                    (span === 1 && k === "Inversion")
-                  }
-                >
-                  {fa ? types[k] : k}
-                </option>
-              ))}
-            </select>
-            <input
-              id="alternate"
-              aria-label="Alternative sequence"
-              placeholder="ALT"
-              value={alt}
-              disabled={["Deletion", "Duplication", "Inversion"].includes(kind)}
-              onChange={(e) =>
-                setAlt(e.target.value.toUpperCase().replace(/[^ACGT]/g, ""))
-              }
-            />
-          </div>
           <div
             className={rows.length ? "hgvsBox" : "hgvsBox emptyHgvs"}
             aria-live="polite"
@@ -237,32 +174,25 @@ export function Selection({
             </div>
             {rows.length > 0 ? (
               <div className="names">
-                {rows.map(([label, v]) => (
-                  <button
-                    dir="ltr"
-                    title={t("Copy ", "کپی ") + v}
-                    key={v}
-                    onClick={() => copy(v)}
-                  >
-                    <span>
-                      <small>{label}</small>
-                      <bdi>{v}</bdi>
-                    </span>
-                    {copied === v ? <Check size={15} /> : <Copy size={14} />}
-                  </button>
-                ))}
+                {copyRow(rows[0])}
+                {rows.length > 1 && (
+                  <details className="svExtraNames">
+                    <summary>{t("Other names", "نام‌گذاری‌های دیگر")}</summary>
+                    {rows.slice(1).map(copyRow)}
+                  </details>
+                )}
               </div>
             ) : (
               <small className="desc">
                 {kind === "Insertion"
                   ? t(
-                      "Type the sequence to insert after this position.",
-                      "توالی بعد از باز انتخابی را در ALT وارد کنید.",
+                      "No valid insertion sequence was provided.",
+                      "توالی درج معتبری وارد نشده است.",
                     )
                   : kind === "Delins"
                     ? t(
-                        "Enter the replacement sequence in ALT.",
-                        "توالی جایگزین را در ALT وارد کنید.",
+                        "No valid replacement sequence was provided.",
+                        "توالی جایگزین معتبری وارد نشده است.",
                       )
                     : manual
                       ? t(
@@ -271,17 +201,17 @@ export function Selection({
                         )
                       : span > 1
                         ? t(
-                            "Choose a change for the selected range.",
-                            "نوع تغییر را برای بازهٔ انتخابی مشخص کنید.",
+                            "No suggested change in this range.",
+                            "در این بازه تغییری پیشنهاد نشده است.",
                           )
                         : proposed?.status === "No call"
                           ? t(
-                              "Unresolved. A manual change will be hypothetical.",
-                              "جایگاه نامشخص است. انتخاب باز فقط یک فرضیه می‌سازد.",
+                              "Unresolved at this site.",
+                              "نتیجهٔ این جایگاه نامشخص است.",
                             )
                           : t(
-                              "No suggested allele. Pick a base above to preview a hypothetical change.",
-                              "برای پیش‌نمایش HGVS یک باز جایگزین انتخاب کنید.",
+                              "No suggested change at this site.",
+                              "در این جایگاه تغییری پیشنهاد نشده است.",
                             )}
               </small>
             )}
@@ -307,66 +237,6 @@ export function Selection({
                 </button>
               </div>
             )}
-            {(proposed?.mixedDeletion || proposed?.mixedIndel) && (
-              <div className="mixEvidence" dir={fa ? "rtl" : "ltr"}>
-                <b>
-                  {proposed.mixedIndel
-                    ? t(
-                        proposed.reason,
-                        proposed.p === proposed.r
-                          ? "درج مختلط احتمالی"
-                          : "حذف و درج مختلط احتمالی",
-                      )
-                    : t(
-                        "Possible " +
-                          (proposed.r - proposed.p) +
-                          " bp deletion",
-                        "حذف احتمالی " + (proposed.r - proposed.p) + " بازی",
-                      )}
-                </b>
-                {Object.entries(
-                  proposed.mixedDeletion || proposed.mixedIndel,
-                ).map(([side, h]: [string, any]) => (
-                  <div key={side}>
-                    {side === "one"
-                      ? t("Current read", "خوانش فعال")
-                      : t("Paired read", "خوانش مقابل")}
-                    {t(" · from base ", " · از باز ")}
-                    {h.readBase}
-                    {t(" · matching peaks ", " · تطابق پیک‌ها ")}
-                    <bdi dir="ltr">
-                      {h.matched}/{h.window}
-                    </bdi>
-                  </div>
-                ))}
-                <small>
-                  {t(
-                    "Mixed peaks need review. Nearby differences may reflect the same shift.",
-                    "پیک‌های مختلط نیاز به بررسی دارند. تغییرات نزدیک ممکن است از همین جابه‌جایی باشند.",
-                  )}
-                </small>
-              </div>
-            )}
-            {proposed?.reconstruction && (
-              <details className="reconstruction" dir={fa ? "rtl" : "ltr"}>
-                <summary>
-                  {t(
-                    "Local allele hypothesis",
-                    "بازسازی فرضی دو آلل در این ناحیه",
-                  )}
-                </summary>
-                <small>{t("Reference", "مرجع")}</small>
-                <code dir="ltr">{proposed.reconstruction.reference}</code>
-                <small>{t("Proposed alternative", "آلل پیشنهادی")}</small>
-                <code dir="ltr">{proposed.reconstruction.alternate}</code>
-                <small>
-                  {t(
-                    "Reference-based preview. Phase is unknown.",
-                    "پیش‌نمایش براساس مرجع است. فاز آلل‌ها مشخص نیست.",
-                  )}
-                </small>
-              </details>
-            )}
             {proposed?.overlapMixed && (
               <small className="desc">
                 {t(
@@ -389,7 +259,6 @@ export function Selection({
               </small>
             )}
           </div>
-          {!manual && <Zygosity z={selectedZygosity} fa={fa} t={t} />}
         </>
       )}
     </section>

@@ -1,7 +1,9 @@
 {
-  "version": "0.2.6",
-  "build": "8",
+  "version": "0.3.0",
+  "build": "61",
   "developer": "Hamzeh Salmani",
+  "developerFa": "حمزه سلمانی",
   "github": "https://github.com/HamzehSalmani",
+  "repository": "https://github.com/HamzehSalmani/SangerVision",
   "email": ""
 }
