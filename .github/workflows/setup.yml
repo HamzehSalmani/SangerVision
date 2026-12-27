@@ -1,9 +1,41 @@
 name: Build and test Windows Setup
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release tag for the verified Windows ZIP
+        required: true
+        type: string
 permissions:
   contents: read
 jobs:
+  payload:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Download and verify the Windows ZIP from the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          file=SangerVision-Windows-x64.zip
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "$file" -O payload.zip
+          check=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | select(.name=="SangerVision-Windows-x64.zip") | .digest')
+          [[ "$check" =~ ^sha256:[a-f0-9]{64}$ ]]
+          printf '%s  payload.zip\n' "${check#sha256:}" | sha256sum --check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-payload
+          path: payload.zip
+          if-no-files-found: error
+          compression-level: 0
   setup:
+    needs: payload
     runs-on: windows-2022
     timeout-minutes: 15
     defaults:
@@ -13,15 +45,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.version }}
           persist-credentials: false
-      - name: Verify the released Windows payload
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-payload
+          path: packaging/windows
+      - name: Compare the payload with the tagged release
         env:
-          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.version }}
         run: |
           $version = (Get-Content ../release.json -Raw | ConvertFrom-Json).version
-          gh release download "v$version" -R $env:GITHUB_REPOSITORY -p SangerVision-Windows-x64.zip -O payload.zip
-          $digest = gh release view "v$version" -R $env:GITHUB_REPOSITORY --json assets --jq '.assets[] | select(.name=="SangerVision-Windows-x64.zip") | .digest'
-          if ("sha256:$((Get-FileHash payload.zip).Hash)" -ne $digest) { throw 'ZIP integrity mismatch' }
+          if ("v$version" -ne $env:TAG) { throw 'Release tag mismatch' }
           Expand-Archive payload.zip source
           if ((Get-Content source/App/vision/start.py -Raw).Replace("`r`n","`n") -cne (Get-Content ../start.py -Raw).Replace("`r`n","`n")) { throw 'Launcher mismatch' }
       - name: Compile the graphical installer
