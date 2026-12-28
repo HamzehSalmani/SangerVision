@@ -1,5 +1,48 @@
 #import <Cocoa/Cocoa.h>
+#include <libproc.h>
+#include <signal.h>
+#include <sys/proc.h>
 #include <sys/stat.h>
+#include <unistd.h>
+
+static BOOL isSangerVisionRuntime(pid_t pid, struct proc_bsdinfo *process) {
+    if (pid <= 0 ||
+        proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, process, sizeof(*process)) != sizeof(*process) ||
+        process->pbi_uid != getuid()) return NO;
+
+    char executable[PROC_PIDPATHINFO_MAXSIZE];
+    if (proc_pidpath(pid, executable, sizeof(executable)) <= 0) return NO;
+    NSString *path = [[NSFileManager defaultManager]
+        stringWithFileSystemRepresentation:executable length:strlen(executable)];
+    NSString *runtime = @"/Contents/Resources/python/bin/python3.12";
+    if (![path hasSuffix:runtime]) return NO;
+    NSString *bundlePath = [path substringToIndex:path.length - runtime.length];
+    NSDictionary *info = [NSBundle bundleWithPath:bundlePath].infoDictionary;
+    return [info[@"CFBundleIdentifier"] isEqualToString:@"local.sangervision.trace"];
+}
+
+static pid_t listenerOnPort(NSInteger port) {
+    NSTask *task = [[NSTask alloc] init];
+    task.executableURL = [NSURL fileURLWithPath:@"/usr/sbin/lsof"];
+    task.arguments = @[@"-nP", [NSString stringWithFormat:@"-iTCP:%ld", (long)port],
+                       @"-sTCP:LISTEN", @"-Fp"];
+    NSPipe *pipe = [NSPipe pipe];
+    task.standardOutput = pipe;
+    task.standardError = NSFileHandle.fileHandleWithNullDevice;
+    if (![task launchAndReturnError:nil]) return 0;
+    NSData *data = [pipe.fileHandleForReading readDataToEndOfFile];
+    [task waitUntilExit];
+    if (task.terminationStatus != 0) return 0;
+
+    NSString *output = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+    pid_t listener = 0;
+    for (NSString *line in [output componentsSeparatedByString:@"\n"]) {
+        if (![line hasPrefix:@"p"]) continue;
+        if (listener) return 0;
+        listener = (pid_t)[[line substringFromIndex:1] intValue];
+    }
+    return listener;
+}
 
 @interface SangerVisionLauncher : NSObject <NSApplicationDelegate>
 @property NSMutableArray<NSURL *> *pendingFiles;
@@ -10,6 +53,7 @@
 @property NSInteger pollCount;
 @property BOOL checking;
 @property BOOL testing;
+@property pid_t stoppingPID;
 @end
 
 @implementation SangerVisionLauncher
@@ -64,15 +108,57 @@
     return [NSURL URLWithString:[NSString stringWithFormat:@"http://127.0.0.1:%ld/", (long)self.port]];
 }
 
+- (void)resolvePortConflict {
+    pid_t pid = listenerOnPort(self.port);
+    struct proc_bsdinfo original;
+    if (!isSangerVisionRuntime(pid, &original)) {
+        [self showError:[NSString stringWithFormat:
+            @"Port %ld is already in use. Close the application using that port and reopen SangerVision.",
+            (long)self.port]];
+        return;
+    }
+
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = @"An older SangerVision service is still running";
+    alert.informativeText = @"Save your work in the older version before continuing. SangerVision will close that service and open this version.";
+    [alert addButtonWithTitle:@"Close Older Version and Continue"];
+    [alert addButtonWithTitle:@"Cancel"];
+    alert.buttons.firstObject.keyEquivalent = @"";
+    alert.buttons.lastObject.keyEquivalent = @"\e";
+    self.checking = YES;
+    [NSApp activateIgnoringOtherApps:YES];
+    NSModalResponse choice = [alert runModal];
+    self.checking = NO;
+    if (choice != NSAlertFirstButtonReturn) return;
+
+    pid_t current = listenerOnPort(self.port);
+    if (!current) {
+        [self checkServer];
+        return;
+    }
+    struct proc_bsdinfo verified;
+    if (current != pid || !isSangerVisionRuntime(pid, &verified) ||
+        verified.pbi_start_tvsec != original.pbi_start_tvsec ||
+        verified.pbi_start_tvusec != original.pbi_start_tvusec ||
+        kill(pid, SIGTERM) != 0) {
+        [self showError:@"SangerVision could not close the older service. Reopen this version to try again."];
+        return;
+    }
+
+    self.stoppingPID = pid;
+    self.pollTimer = [NSTimer scheduledTimerWithTimeInterval:0.25 target:self
+                                                  selector:@selector(poll:) userInfo:nil repeats:YES];
+}
+
 - (void)checkServer {
-    if (self.checking) return;
+    if (self.checking || self.stoppingPID) return;
     self.checking = YES;
     NSURL *probe = [NSURL URLWithString:@"desktop-ready" relativeToURL:self.serverURL];
     NSURLRequest *request = [NSURLRequest requestWithURL:probe
                                            cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                                        timeoutInterval:0.7];
     [[[NSURLSession sharedSession] dataTaskWithRequest:request completionHandler:
-      ^(NSData *data, NSURLResponse *response, NSError *error) {
+      ^(NSData *data, NSURLResponse *response, NSError *error __unused) {
         NSHTTPURLResponse *http = (NSHTTPURLResponse *)response;
         NSString *body = [[NSString alloc] initWithData:data ?: [NSData data] encoding:NSUTF8StringEncoding];
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -93,7 +179,7 @@
                     [self.pollTimer invalidate];
                     self.pollTimer = nil;
                     self.pollCount = 0;
-                    [self showError:@"Port 8742 is already in use. Save any open work and close the older SangerVision service, then open SangerVision again."];
+                    [self resolvePortConflict];
                     return;
                 }
                 if (!response && self.pollCount == 0 && [self startServer]) {
@@ -127,8 +213,21 @@
         [timer invalidate];
         self.pollTimer = nil;
         self.pollCount = 0;
-        [self showError:@"The local SangerVision service did not respond."];
+        NSString *message = self.stoppingPID
+            ? @"The older SangerVision service did not exit. Close it and reopen this version."
+            : @"The local SangerVision service did not respond.";
+        self.stoppingPID = 0;
+        [self showError:message];
         return;
+    }
+    if (self.stoppingPID) {
+        struct proc_bsdinfo process;
+        if (proc_pidinfo(self.stoppingPID, PROC_PIDTBSDINFO, 0, &process, sizeof(process)) == sizeof(process) &&
+            process.pbi_status != SZOMB) return;
+        self.stoppingPID = 0;
+        self.pollCount = 0;
+        [timer invalidate];
+        self.pollTimer = nil;
     }
     [self checkServer];
 }
