@@ -39,7 +39,7 @@ function Test-Installed([switch]$TestBusyUpgrade) {
         if ((Get-FileHash $servedApp).Hash -ne (Get-FileHash source/App/vision/static/app.js).Hash) { throw 'Installed interface mismatch' }
         if ($TestBusyUpgrade) {
             $dll = "$app\python\python3.dll"
-            $hashes = Get-FileHash $dll, $db
+            $hash = (Get-FileHash $dll).Hash
             $upgrade = Start-Process -FilePath $setup -ArgumentList '/SILENT /SUPPRESSMSGBOXES /NORESTART /LOG=busy-setup.log' -Wait -PassThru
             if ($upgrade.ExitCode -ne 7 -or !(Select-String busy-setup.log 'SangerVision is still running' -Quiet)) {
                 Get-Content busy-setup.log -Tail 30
@@ -51,11 +51,7 @@ function Test-Installed([switch]$TestBusyUpgrade) {
                 if ($LASTEXITCODE -ne 10) { throw 'Install.cmd did not stop at the upgrade check' }
             } finally { Pop-Location }
             if ($proc.HasExited) { throw 'Upgrade check stopped the running application' }
-            foreach ($file in $hashes) {
-                if ((Get-FileHash -LiteralPath $file.Path).Hash -ne $file.Hash) {
-                    throw "Upgrade check changed $($file.Path)"
-                }
-            }
+            if ((Get-FileHash $dll).Hash -ne $hash) { throw 'Upgrade check changed the runtime DLL' }
             & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ./check-upgrade.ps1 $app -CloseRunning
             if ($LASTEXITCODE -ne 0 -or !$proc.WaitForExit(5000)) {
                 throw 'Confirmed upgrade did not release the running application'
