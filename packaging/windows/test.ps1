@@ -41,7 +41,7 @@ function Test-Installed([switch]$TestBusyUpgrade) {
             $dll = "$app\python\python3.dll"
             $hash = (Get-FileHash $dll).Hash
             $upgrade = Start-Process -FilePath $setup -ArgumentList '/SILENT /SUPPRESSMSGBOXES /NORESTART /LOG=busy-setup.log' -Wait -PassThru
-            if ($upgrade.ExitCode -ne 7 -or !(Select-String busy-setup.log 'SangerVision is still running' -Quiet)) {
+            if ($upgrade.ExitCode -ne 7 -or !(Select-String -Path busy-setup.log -Pattern 'SangerVision is still running' -Quiet)) {
                 Get-Content busy-setup.log -Tail 30
                 throw "Setup did not stop at the upgrade check (exit $($upgrade.ExitCode))"
             }
