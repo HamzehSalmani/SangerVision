@@ -16,10 +16,11 @@ Save your work and close the running application before updating.
 The user data folder is ~/Library/Application Support/SangerVision on macOS
 or %LOCALAPPDATA%\SangerVision on Windows.
 
-On first launch, follow the guided tour. Open your files and choose the gene
-and transcript or supply your own FASTA. The About button shows the version
-and developer information. Trace analysis runs locally. Online reference
-and variant requests send the selected public identifiers.
+On first launch, the guided tour continues after you open a read.
+Use Settings > Replay guided tour to revisit it. Choose a gene and transcript
+or supply your own FASTA. The About button shows the version and developer
+information. Trace analysis runs locally. Online reference and variant requests
+send the selected public identifiers.
 
 For Research Use Only (RUO).
 Not intended for clinical diagnosis. All results require independent expert verification.

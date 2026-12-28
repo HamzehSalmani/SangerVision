@@ -960,6 +960,17 @@ function App() {
     if (right) document.querySelector(".inspector")?.scrollTo(0, 0);
   }, [idx, end, right, id, pick]);
   const [imageCapture, setImageCapture] = state(null);
+  function replayTour() {
+    D("");
+    if (!reads.length) {
+      setTour("intro");
+      return;
+    }
+    if (focus) toggleFocus();
+    setFullSequence(false);
+    setPage("trace");
+    setTour("workspace");
+  }
   function openPngExport() {
     const capture = captureChromatogram();
     if (!capture) {
@@ -1157,7 +1168,7 @@ function App() {
       {!panel &&
         !busy &&
         ((tour === "intro" && !reads.length) ||
-          (tour === "workspace" && !!a && reads.length > 0)) && (
+          (tour === "workspace" && page === "trace" && !!a && reads.length > 0)) && (
           <Tour
             key={tour}
             workspace={tour === "workspace"}
@@ -1295,7 +1306,7 @@ function App() {
         </div>
         <div className="spacer" />
         {!reads.length && (
-          <button className="plain replayTour" onClick={() => setTour("intro")}>
+          <button className="plain replayTour" onClick={replayTour}>
             <Sparkles size={15} />
             {t("Tour", "تور آموزشی")}
           </button>
@@ -2158,7 +2169,11 @@ function App() {
                       {modalTitle.quality}
                     </button>
                   )}
-                  <button className="prefsAbout" onClick={() => D("about")}>
+                  <button className="prefsTour" onClick={replayTour}>
+                    <Sparkles size={16} />
+                    {t("Replay guided tour", "نمایش دوبارهٔ تور آموزشی")}
+                  </button>
+                  <button onClick={() => D("about")}>
                     <Info size={16} />
                     {modalTitle.about}
                   </button>
@@ -2586,16 +2601,6 @@ function App() {
               )}
               {panel === "help" && a && (
                 <>
-                  <button
-                    className="replayTour"
-                    onClick={() => {
-                      D("");
-                      setTour("workspace");
-                    }}
-                  >
-                    <Sparkles size={15} />
-                    {t("Replay guided tour", "نمایش دوبارهٔ تور آموزشی")}
-                  </button>
                   <p>
                     {t(
                       "Local evidence guide · rule-based",

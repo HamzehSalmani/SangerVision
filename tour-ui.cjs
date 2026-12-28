@@ -15,7 +15,7 @@ const assert = require("node:assert/strict");
     });
     p.setDefaultTimeout(4500);
     const q = (s) => p.locator(s);
-    await p.goto("http://127.0.0.1:8763");
+    await p.goto(process.env.VISION_TOUR_TEST_URL || "http://127.0.0.1:8763");
     const icons = await q('link[rel="icon"]').evaluateAll((nodes) =>
       nodes.map((n) => n.getAttribute("href")),
     );
@@ -76,20 +76,41 @@ const assert = require("node:assert/strict");
     await modal.locator(".refChosen").waitFor();
     await modal.locator(".primary").click();
     await title.waitFor();
-    for (let i = 0; i < 7; i++) {
-      assert.match(
+    const workspaceSteps = [
+      ["انتخاب خوانش", ".navReads .readListToggle"],
+      ["بررسی مرجع", ".refLaunch"],
+      ["خواندن پیک‌ها", ".plotScroll"],
+      ["رفتن به جایگاه", ".peakSearch"],
+      ["انتخاب حالت نمایش", ".traceModes"],
+      ["بررسی جایگاه", ".pilotSummary"],
+      ["واریانت‌های پیشنهادی", ".suggestedVariants .variantsHeading"],
+      ["گرفتن خروجی", "header .primary"],
+    ];
+    for (const [i, [label, selector]] of workspaceSteps.entries()) {
+      assert.equal(
         await q(".tourTop bdi").innerText(),
-        new RegExp(i + 1 + " / 7"),
+        `${i + 1} / ${workspaceSteps.length}`,
       );
-      if (i === 2) {
-        assert(await q(".tourSpot").isVisible());
-        await p.screenshot({ path: "/private/tmp/sv-tour.png" });
+      assert.equal(await title.innerText(), label);
+      assert.ok(await q(selector).first().isVisible());
+      if ([0, 3, 4].includes(i)) {
+        const spot = await q(".tourSpot").boundingBox();
+        const target = await q(selector).first().boundingBox();
+        assert.ok(spot, "Expected a spotlight for " + label);
+        assert.ok(
+          Math.abs(spot.x - target.x) <= 5 &&
+          Math.abs(spot.y - target.y) <= 5,
+          "Spotlight is anchored to " + selector,
+        );
       }
       await next();
     }
-    await q('[title="راهنمای شواهد"]').click();
-    await q(".replayTour").click();
+    await q(".prefsOpen").click();
+    await q(".prefsTour").click();
     await title.waitFor();
+    await q(".tourTop button").click();
+    assert.equal(await title.innerText(), "Choose a read");
+    await q(".tourTop button").click();
     await p.keyboard.press("Escape");
     await title.waitFor({ state: "detached" });
     await p.reload();
@@ -100,7 +121,7 @@ const assert = require("node:assert/strict");
     const release = require("./packaging/release.json");
     for (const width of [320, 1450]) {
       await p.setViewportSize({ width, height: 800 });
-      await q(".aboutVersion").click();
+      await q(".navAbout").click();
       const about = q(".aboutRelease");
       await about.waitFor();
       const details = await about.innerText();

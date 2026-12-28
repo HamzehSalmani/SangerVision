@@ -13,7 +13,7 @@ Not intended for clinical diagnosis. All results require independent expert veri
 
 ## What you can do
 
-- **Review both directions side by side in the same view.** Pair forward and reverse reads manually, or add the opposite read later. Switch between the original and reference-aligned views.
+- **Review both directions in the same view.** Pair forward and reverse reads manually, or add the opposite read later. Switch between the original and reference-aligned views.
 - **Go from a peak to its HGVS position.** Search by a nucleotide HGVS expression, read position or DNA sequence. Select a base or drag across a region to inspect the coordinates and candidate change.
 - **See the sequence context at a glance.** Reference tracks mark exons, introns, UTRs and flanking regions. A `≠` marks a called base that differs from the reference. Suggested variants appear in one list with region labels and provisional zygosity when available.
 - **Review a full trace or export a selected region.** The normal, focus and full-sequence views support detailed and whole-read review. Full-sequence view wraps the chromatogram into rows and has independent peak scaling. The export tool saves a selected part of the chromatogram as PNG.
@@ -39,6 +39,8 @@ Not intended for clinical diagnosis. All results require independent expert veri
 The desktop packages include the runtime and a set of local references. macOS Gatekeeper and Windows SmartScreen may show warnings because the packages have no publisher certificate. Follow the platform-specific steps and verify the file against the release checksums. [Installation, updates and security prompts](docs/INSTALL.md)
 
 ## Review your first trace
+
+The guided tour starts on first launch and continues once you open your first read. To revisit it, use **Settings → Replay guided tour**. With a read open, this starts the chromatogram walkthrough.
 
 1. Open an AB1, ABI, SCF v3, ZIP or RAR file. The reference dialog shows the selected filenames so you can choose the correct gene.
 2. Select an available local reference, fetch the public reference online, or use a personal FASTA. Confirm the transcript before interpreting HGVS names.

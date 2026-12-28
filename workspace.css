@@ -74,7 +74,7 @@
 .pilotPrefs input {
   accent-color: var(--teal);
 }
-.pilotPrefs .prefsAbout {
+.pilotPrefs .prefsTour {
   margin-block-start: 12px;
 }
 .readSettings .filename {

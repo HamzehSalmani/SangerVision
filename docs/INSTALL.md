@@ -42,6 +42,10 @@ If Windows reports malware, the PC is managed, or Smart App Control blocks the i
 
 The Windows ZIP is also available for the legacy `Install.cmd` workflow. To use it, verify the ZIP’s own checksum, extract all files and run `Install.cmd` from the extracted folder under the same Windows account.
 
+## First launch
+
+The guided tour introduces file import and reference selection, then continues after you open a read. You can skip it and return through **Settings → Replay guided tour**. [Review your first trace](../README.md#review-your-first-trace)
+
 ## Update or uninstall
 
 - **Update** · Save your work and close the current SangerVision session and background app before replacing the Mac app or running a new Windows installer. Install a Windows update under the same account, including when upgrading from `Install.cmd`.

@@ -6,11 +6,11 @@ export function Tour({ workspace, fa, t, finish, switchLanguage }) {
   const steps = workspace
     ? [
         [
-          ".explorer",
+          ".navReads .readListToggle",
           "Choose a read",
           "انتخاب خوانش",
-          "Select a file in the list. Before comparing forward and reverse, check the sample names and directions.",
-          "یک فایل از فهرست انتخاب کنید. قبل از مقایسهٔ فوروارد و ریورس، نام نمونه و جهت هر دو فایل را بررسی کنید.",
+          "In Open reads, select the file you want to review. To add its other direction later, use Add opposite read above the chromatogram.",
+          "فایل موردنظر را از «خوانش‌های باز» انتخاب کنید. برای افزودن جهت دیگر همان نمونه، از «افزودن خوانش مقابل» بالای کروماتوگرام استفاده کنید.",
         ],
         [
           ".refLaunch",
@@ -23,29 +23,36 @@ export function Tour({ workspace, fa, t, finish, switchLanguage }) {
           ".plotScroll",
           "Read the peaks",
           "خواندن پیک‌ها",
-          "Click a peak to select a base or drag across a range. Compare REF with the sample. Hold Option or Alt while dragging to pan without changing the selection.",
-          "روی پیک کلیک کنید یا روی چند باز بکشید. ردیف مرجع را با نمونه مقایسه کنید. برای جابه‌جایی بدون تغییر انتخاب، هنگام کشیدن Option یا Alt را نگه دارید.",
+          "Click a peak or drag to select a range. Compare REF with Sample. The ≠ symbol marks a called base that differs from the reference. Hover for the base and its position.",
+          "روی پیک بزنید یا برای انتخاب بازه روی نمودار بکشید. ردیف REF را با نمونه مقایسه کنید. علامت ≠ تفاوت باز خوانده‌شده با مرجع را نشان می‌دهد. برای دیدن باز و جایگاه، ماوس را روی پیک نگه دارید.",
         ],
         [
-          "form.search",
+          ".peakSearch",
           "Jump to a position",
           "رفتن به جایگاه",
           "Type a DNA sequence, a read number or HGVS such as c.20A>T and press Enter. A read number counts bases in the file, while c. uses the selected transcript.",
           "توالی DNA، شمارهٔ باز فایل یا عبارتی مثل c.20A>T را بنویسید و Enter بزنید. شمارهٔ باز از ابتدای فایل شمرده می‌شود و مختصات c. به رونوشت انتخابی وابسته است.",
         ],
         [
-          ".pilotSummary",
-          "Review a change",
-          "بررسی تغییر",
-          "Open the selected base summary to inspect the peaks. For a manual change, choose the edit type and enter any new bases. Check the HGVS preview and both traces before recording your review.",
-          "برای دیدن جزئیات پیک، روی خلاصهٔ جایگاه زیر نمودار بزنید. برای تغییر دستی، نوع تغییر و در صورت نیاز بازهای جدید را وارد کنید. پیش از ثبت نظر، پیش‌نمایش HGVS و هر دو خوانش را بررسی کنید.",
+          ".traceModes",
+          "Choose a display mode",
+          "انتخاب حالت نمایش",
+          "Use Normal for detailed review, Focus for more space, or Full sequence to see the chromatogram in rows. Double-click a peak in Full sequence to open it in Normal.",
+          "برای بررسی دقیق از «معمولی» و برای فضای بیشتر از «تمرکز» استفاده کنید. «کل توالی» کروماتوگرام را در چند سطر نشان می‌دهد. با دوبار کلیک روی یک پیک، همان جایگاه در نمای معمولی باز می‌شود.",
         ],
         [
-          ".suggestedVariants",
-          "Check the evidence",
-          "بررسی شواهد",
-          "Open Suggested variants on the right and select a variant to locate its peaks. Review provisional genotypes flagged with a warning.",
-          "پنل واریانت‌های پیشنهادی را در سمت راست باز کنید و روی یک واریانت بزنید تا پیک‌هایش را ببینید. زیگوسیتی‌های همراه با هشدار را بررسی کنید.",
+          ".pilotSummary",
+          "Review a site",
+          "بررسی جایگاه",
+          "Select a peak and use Review site to see and copy its HGVS names. For a variant with a genomic name, you can look it up in ClinVar and population databases.",
+          "بعد از انتخاب پیک، «بررسی جایگاه» را بزنید تا نام‌های HGVS را ببینید و کپی کنید. برای واریانت دارای نام ژنومی می‌توانید ClinVar و پایگاه‌های جمعیتی را جست‌وجو کنید.",
+        ],
+        [
+          ".suggestedVariants .variantsHeading, .tools > .icon:first-child",
+          "Suggested variants",
+          "واریانت‌های پیشنهادی",
+          "Open Suggested variants and choose a row to locate its peaks. Each row shows the region and, when available, a provisional zygosity.",
+          "«واریانت‌های پیشنهادی» را باز کنید و روی یک ردیف بزنید تا پیک‌هایش را ببینید. هر ردیف ناحیه و در صورت وجود شواهد، زیگوسیتی احتمالی را نشان می‌دهد.",
         ],
         [
           "header .primary",
@@ -67,15 +74,15 @@ export function Tour({ workspace, fa, t, finish, switchLanguage }) {
           ".navOpen",
           "Which gene are you reviewing?",
           "کدام ژن را بررسی می‌کنید؟",
-          "After choosing files, select Germline or Somatic and enter a gene such as HBB. Select a local reference or download a missing one. Open files from different genes separately.",
-          "بعد از انتخاب فایل، نوع تحلیل (ژرم‌لاین یا سوماتیک) را تعیین کنید و نام ژن مثل HBB را وارد کنید. مرجع محلی را انتخاب کنید یا مرجع جدید را دریافت کنید. فایل‌های ژن‌های مختلف را جداگانه باز کنید.",
+          "After choosing files, select Germline or Somatic and enter the gene or RefSeq accession. MANE Select is preferred when available. Choose another transcript if needed, or use a local FASTA offline.",
+          "پس از انتخاب فایل، ژرم‌لاین یا سوماتیک را تعیین کنید و نام ژن یا شناسهٔ RefSeq را وارد کنید. در صورت وجود، MANE Select اولویت دارد. می‌توانید رونوشت دیگری انتخاب کنید یا در حالت آفلاین FASTA شخصی بدهید.",
         ],
         [
           "header .replayTour",
           "Continue with your files",
           "ادامه با فایل‌های خودتان",
-          "Open a read to continue the tour in the chromatogram view. Use Tour on the start screen to see these steps again.",
-          "یک خوانش باز کنید تا تور در نمای کروماتوگرام ادامه پیدا کند. برای دیدن دوبارهٔ این مراحل، در صفحهٔ شروع «تور آموزشی» را بزنید.",
+          "Open a read to continue the tour in the chromatogram. You can replay the tour from Settings.",
+          "یک خوانش باز کنید تا تور در کروماتوگرام ادامه پیدا کند. برای دیدن دوبارهٔ تور، از «تنظیمات» وارد شوید.",
         ],
       ];
   const [i, set] = useState(0),
@@ -146,10 +153,14 @@ export function Tour({ workspace, fa, t, finish, switchLanguage }) {
     box.current.querySelector(".primary").focus({ preventScroll: true });
     const observer = new ResizeObserver(position);
     observer.observe(box.current);
+    const target = document.querySelector(selector);
+    if (target) observer.observe(target);
     window.addEventListener("resize", position);
+    window.addEventListener("scroll", position, true);
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", position);
+      window.removeEventListener("scroll", position, true);
     };
   }, [selector, fa]);
   return (
