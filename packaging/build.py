@@ -43,6 +43,7 @@ win.mkdir(parents=True)
     .encode()
 )
 (win.parent / "README.txt").write_text(guide, encoding="utf-8-sig")
+shutil.copy("packaging/windows/check-upgrade.ps1", win.parent)
 chunks = []
 for key, n in [
     (b"icp4", 16),

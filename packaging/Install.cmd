@@ -13,6 +13,12 @@ if not exist "App\python\pythonw.exe" goto error
 if not exist "App\vision\start.py" goto error
 if not defined LOCALAPPDATA goto error
 set "target=%LOCALAPPDATA%\SangerVision\App"
+if not exist "check-upgrade.ps1" goto error
+powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0check-upgrade.ps1" "%target%"
+if errorlevel 11 goto upgradeblocked
+if errorlevel 10 goto running
+if errorlevel 1 goto error
+:copyfiles
 set "step=Copying application files"
 echo   [2/4] %step%...
 echo         First installation can take longer while Windows checks files.
@@ -36,6 +42,20 @@ echo   Next time, use the SangerVision desktop shortcut.
 start "" "python\pythonw.exe" -I -B vision\start.py
 if errorlevel 1 goto error
 exit /b 0
+:running
+echo   SangerVision is still running. Save your work before continuing.
+choice /C YN /N /M "  Close SangerVision and continue the update? [Y/N] "
+if errorlevel 2 exit /b 10
+if not errorlevel 1 exit /b 10
+powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0check-upgrade.ps1" "%target%" -CloseRunning
+if errorlevel 1 goto upgradeblocked
+goto copyfiles
+:upgradeblocked
+echo   Setup could not access the installed Python runtime.
+echo   Restart Windows and retry. If it persists, check access to:
+echo   "%target%"
+pause
+exit /b 11
 :error
 echo.
 echo   Setup stopped at this step: %step%.

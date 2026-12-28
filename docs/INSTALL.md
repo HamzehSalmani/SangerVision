@@ -49,5 +49,6 @@ The guided tour introduces file import and reference selection, then continues a
 ## Update or uninstall
 
 - **Update** · Save your work and close the current SangerVision session and background app before replacing the Mac app or running a new Windows installer. Install a Windows update under the same account, including when upgrading from `Install.cmd`.
+  If an interactive Windows installer detects that SangerVision is still running, save your work and confirm that Setup can close the app and continue. Windows Setup replaces the previous installation in place.
 - **Uninstall** · Remove `SangerVision.app` from Applications on macOS or use **Settings → Apps → Installed apps** on Windows.
 - **Local data** · Back up `~/Library/Application Support/SangerVision` on macOS or `%LOCALAPPDATA%\SangerVision` on Windows before updating. These folders hold user data and references separately from the application.
